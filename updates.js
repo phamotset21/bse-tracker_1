@@ -905,3 +905,208 @@ const DIVIDEND_OVERRIDES = {
         newsContainer._hasNewsTickerObserver = true;
     }
 })();
+// --- STRICT SMART TICKER RESOLVER FOR BSE X-NEWS ITEMS ---
+(function setupSmartNewsTickerTags() {
+    const NON_TICKER_TAGS = new Set([
+        "", "BSE", "X-NEWS", "INTERIM", "FINANCIAL", "ANNOUNCEMENT",
+        "NOTICE", "REPORT", "TRADING", "CAUTIONARY", "GENERAL",
+        "NEWS", "PORTFOLIO", "MARKET", "UPDATE", "RESULTS"
+    ]);
+
+    const AMBIGUOUS = new Set(["AND", "ACCESS", "ANG"]);
+    const NOISE = new Set(["PLC", "LTD", "PTY", "AGM", "SENS", "FY", "H1", "H2", "CEO", "CFO"]);
+
+    const COMPANY_KEYWORD_TICKERS = [
+        { pattern: /\b(SEROWE\s+CBM|PITSE\s+PILOT|LESEDI|MMEI|TLOU\s+ENERGY|TLOU)\b/i, ticker: "TLOU" },
+        { pattern: /\b(ANGLO\s+AMERICAN|STEELMAKING\s+COAL|DE\s+BEERS)\b/i, ticker: "ANG" },
+        { pattern: /\b(INVESTEC\s+PLC|INVESTEC\s+LIMITED|INVESTEC\s+BANK|INVESTEC)\b/i, ticker: "INVESTEC" },
+        { pattern: /\b(FIRST\s+NATIONAL\s+BANK\s+OF\s+BOTSWANA|FNB\s+BOTSWANA|FNBB)\b/i, ticker: "FNBB" },
+        { pattern: /\b(ACCESS\s+BANK(\s+BOTSWANA)?)\b/i, ticker: "ACCESS" },
+        { pattern: /\b(SEED\s+CO|SEEDCO)\b/i, ticker: "SEEDCO" },
+        { pattern: /\b(TURNSTAR\s+HOLDINGS|TURNSTAR)\b/i, ticker: "TURNSTAR" },
+        { pattern: /\b(LETSHEGO\s+HOLDINGS|LETSHEGO)\b/i, ticker: "LETSHEGO" },
+        { pattern: /\b(BOTSWANA\s+TELECOMMUNICATIONS|BTCL)\b/i, ticker: "BTCL" },
+        { pattern: /\b(ABSA\s+BANK\s+OF\s+BOTSWANA|ABSA|BARCLAYS)\b/i, ticker: "BARC" },
+        { pattern: /\b(STANDARD\s+CHARTERED|STANCHART)\b/i, ticker: "STANCHART" },
+        { pattern: /\b(STANBIC\s+BANK\s+BOTSWANA|STANBIC)\b/i, ticker: "STANBIC" },
+        { pattern: /\b(LUCARA\s+DIAMOND|LUCARA)\b/i, ticker: "LUC" },
+        { pattern: /\b(SECHABA\s+BREWERY|SECHABA)\b/i, ticker: "SECHABA" },
+        { pattern: /\b(SEFALANA\s+HOLDING|SEFALANA)\b/i, ticker: "SEFALANA" },
+        { pattern: /\b(CHOBE\s+HOLDINGS|CHOBE)\b/i, ticker: "CHOBE" },
+        { pattern: /\b(BOTSWANA\s+INSURANCE\s+HOLDINGS|BIHL)\b/i, ticker: "BIHL" },
+        { pattern: /\b(PRIME\s+TIME|PRIMETIME)\b/i, ticker: "PRIMETIME" },
+        { pattern: /\b(RDCP|RDC\s+PROPERTIES)\b/i, ticker: "RDCP" },
+        { pattern: /\b(ENGEN\s+BOTSWANA|ENGEN)\b/i, ticker: "ENGEN" },
+        { pattern: /\b(CA\s+SALES|CASALES)\b/i, ticker: "CASALES" },
+        { pattern: /\b(MINERGY)\b/i, ticker: "MINERGY" },
+        { pattern: /\b(SHUMBA\s+COAL|SHUMBA)\b/i, ticker: "SHUMBA" },
+        { pattern: /\b(CRESTA\s+MARAKANELO|CRESTA)\b/i, ticker: "CRESTA" },
+        { pattern: /\b(G4S\s+BOTSWANA|G4S)\b/i, ticker: "G4S" },
+        { pattern: /\b(OLYMPIA\s+CAPITAL|OLYMPIA)\b/i, ticker: "OLYMPIA" },
+        { pattern: /\b(NEW\s+AFRICAN\s+PROPERTIES|NAP)\b/i, ticker: "NAP" }
+    ];
+
+    function cleanSym(raw) {
+        if (!raw) return "";
+        let s = String(raw).trim().toUpperCase();
+        s = s.replace(/^BSE[:\s-]+/i, "").trim();
+        if (NON_TICKER_TAGS.has(s) || NOISE.has(s)) return "";
+        if (typeof EXTRA_TICKER_ALIASES === "object" && EXTRA_TICKER_ALIASES[s]) {
+            s = EXTRA_TICKER_ALIASES[s];
+        }
+        if (typeof normalizeTicker === "function") {
+            s = normalizeTicker(s);
+        }
+        return (NON_TICKER_TAGS.has(s) || NOISE.has(s)) ? "" : s;
+    }
+
+    function knownTickers() {
+        const set = new Set(COMPANY_KEYWORD_TICKERS.map(e => cleanSym(e.ticker) || e.ticker));
+        if (typeof STOCKS !== "undefined" && Array.isArray(STOCKS)) {
+            STOCKS.forEach(s => {
+                const c = cleanSym(s && s.symbol);
+                if (c) set.add(c);
+            });
+        }
+        return set;
+    }
+
+    function inferTickerFromText(text) {
+        const content = String(text || "").trim();
+        if (!content) return "";
+        const known = knownTickers();
+
+        // 1) Explicit (TICKER) must match a known ticker and not be noise
+        for (const m of content.matchAll(/\(([A-Z]{2,12})\)/g)) {
+            if (NOISE.has(m[1])) continue;
+            const c = cleanSym(m[1]);
+            if (c && known.has(c)) return c;
+        }
+
+        // 2) Multi-word / explicit company & project patterns
+        for (const e of COMPANY_KEYWORD_TICKERS) {
+            if (e.pattern.test(content)) return cleanSym(e.ticker) || e.ticker;
+        }
+
+        // 3) Case-sensitive bare symbols, skipping ambiguous tickers like AND, ACCESS, ANG
+        for (const sym of known) {
+            if (sym.length < 3 || AMBIGUOUS.has(sym)) continue;
+            if (new RegExp(`\\b${sym.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\b`).test(content)) {
+                return sym;
+            }
+        }
+
+        return "";
+    }
+
+    function getAllNewsArrays() {
+        const arrays = [];
+        const seen = new Set();
+
+        const directCandidates = [
+            window.newsItems,
+            window.marketNews,
+            window.xnewsData,
+            window.disclosures,
+            typeof NEWS_ITEMS !== "undefined" ? NEWS_ITEMS : null
+        ];
+
+        directCandidates.forEach(arr => {
+            if (Array.isArray(arr) && !seen.has(arr)) {
+                seen.add(arr);
+                arrays.push(arr);
+            }
+        });
+
+        Object.keys(window).forEach(key => {
+            try {
+                const val = window[key];
+                if (Array.isArray(val) && !seen.has(val) && val.length > 0) {
+                    const sample = val[0];
+                    if (sample && typeof sample === "object" && ("title" in sample || "headline" in sample || "summary" in sample || "disclosure" in sample)) {
+                        seen.add(val);
+                        arrays.push(val);
+                    }
+                }
+            } catch (_) {}
+        });
+
+        return arrays;
+    }
+
+    function buildLookupByTitle() {
+        const map = new Map();
+        getAllNewsArrays().forEach(arr => {
+            arr.forEach(item => {
+                if (!item || typeof item !== "object") return;
+                const existing = cleanSym(item.ticker || item.symbol || item.code || item.bse_code);
+                const fullBlob = [
+                    item.company, item.issuer, item.title, item.headline, item.summary
+                ].filter(Boolean).join(" ");
+
+                const resolved = existing || inferTickerFromText(fullBlob);
+                if (resolved) {
+                    const titleKey = String(item.title || item.headline || "").trim().toLowerCase();
+                    if (titleKey) map.set(titleKey, resolved);
+                }
+            });
+        });
+        return map;
+    }
+
+    function patchRenderedNewsDom() {
+        const titleLookup = buildLookupByTitle();
+        const container = document.getElementById("pinned-news-container");
+        if (!container) return;
+
+        const items = container.querySelectorAll(".news-item");
+        items.forEach(itemEl => {
+            const head = itemEl.querySelector("h1, h2, h3, h4, strong, .news-title");
+            const textBlock = head ? head.textContent : "";
+
+            let resolved = inferTickerFromText(textBlock);
+            if (!resolved) {
+                const hText = String(textBlock || "").trim().toLowerCase();
+                if (hText && titleLookup.has(hText)) {
+                    resolved = titleLookup.get(hText);
+                }
+            }
+
+            if (!resolved) return;
+
+            const tags = itemEl.querySelectorAll(".news-tag");
+            tags.forEach(tagEl => {
+                const currentTag = (tagEl.textContent || "").trim().toUpperCase();
+                if (NON_TICKER_TAGS.has(currentTag) || AMBIGUOUS.has(currentTag)) {
+                    tagEl.textContent = resolved;
+                }
+            });
+        });
+    }
+
+    window.resolveBseNewsTickers = patchRenderedNewsDom;
+
+    if (typeof window.fetchLiveMarketData === "function" && !window.fetchLiveMarketData._hasNewsTickerPatch) {
+        const origFetch = window.fetchLiveMarketData;
+        window.fetchLiveMarketData = async function() {
+            const res = await origFetch.apply(this, arguments);
+            patchRenderedNewsDom();
+            setTimeout(patchRenderedNewsDom, 80);
+            return res;
+        };
+        window.fetchLiveMarketData._hasNewsTickerPatch = true;
+    }
+
+    patchRenderedNewsDom();
+    setTimeout(patchRenderedNewsDom, 250);
+
+    const newsContainer = document.getElementById("pinned-news-container");
+    if (newsContainer && typeof MutationObserver !== "undefined" && !newsContainer._hasNewsTickerObserver) {
+        const observer = new MutationObserver(() => {
+            patchRenderedNewsDom();
+        });
+        observer.observe(newsContainer, { childList: true, subtree: true, characterData: true });
+        newsContainer._hasNewsTickerObserver = true;
+    }
+})();
+
