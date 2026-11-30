@@ -1,6 +1,12 @@
 // --- BSE TRACKER UPDATES & CHANGE TRACK RECORD ---
 window.BSE_UPDATES_RECORD = [
     {
+        version: "v1.0.4",
+        date: "2026-11-30",
+        summary: "Refined smart ticker resolution across all X-News & holdings items",
+        details: "Replaces generic BSE and category tags (such as INTERIM, FINANCIAL, NOTICE, CAUTIONARY) with resolved company/project tickers across titles, summaries, URLs, and backing disclosure records."
+    },
+    {
         version: "v1.0.3",
         date: "2026-11-30",
         summary: "Figure cards, auto-hide expired IPO banner & interactive market sparklines",
@@ -96,6 +102,9 @@ const DIVIDEND_OVERRIDES = {
             }
             if (typeof window.renderMarketSymbolSparklines === "function") {
                 setTimeout(window.renderMarketSymbolSparklines, 60);
+            }
+            if (typeof window.resolveBseNewsTickers === "function") {
+                setTimeout(window.resolveBseNewsTickers, 80);
             }
             return res;
         };
@@ -696,107 +705,7 @@ const DIVIDEND_OVERRIDES = {
         grid._hasSparklineObserver = true;
     }
 })();
-// --- RESOLVE REAL TICKER TAGS FOR BSE NEWS ITEMS ---
-(function setupSmartNewsTickerTags() {
-    const COMPANY_KEYWORD_TICKERS = [
-        { pattern: /\b(SEROWE\s+CBM|CBM\s+PROJECT|TLOU\s+ENERGY|TLOU)\b/i, ticker: "TLOU" },
-        { pattern: /\b(ANGLO\s+AMERICAN|STEELMAKING\s+COAL|DE\s+BEERS|AAL)\b/i, ticker: "ANG" },
-        { pattern: /\b(FIRST\s+NATIONAL\s+BANK\s+OF\s+BOTSWANA|FNBB)\b/i, ticker: "FNBB" },
-        { pattern: /\b(TURNSTAR\s+HOLDINGS|TURNSTAR)\b/i, ticker: "TURNSTAR" },
-        { pattern: /\b(LETSHEGO\s+HOLDINGS|LETSHEGO)\b/i, ticker: "LETSHEGO" },
-        { pattern: /\b(BOTSWANA\s+TELECOMMUNICATIONS|BTCL)\b/i, ticker: "BTCL" },
-        { pattern: /\b(ABSA\s+BANK\s+OF\s+BOTSWANA|ABSA|BARCLAYS)\b/i, ticker: "BARC" },
-        { pattern: /\b(STANDARD\s+CHARTERED|STANCHART)\b/i, ticker: "STANCHART" },
-        { pattern: /\b(STANBIC\s+BANK\s+BOTSWANA|STANBIC)\b/i, ticker: "STANBIC" },
-        { pattern: /\b(LUCARA\s+DIAMOND|LUCARA)\b/i, ticker: "LUC" },
-        { pattern: /\b(SECHABA\s+BREWERY|SECHABA)\b/i, ticker: "SECHABA" },
-        { pattern: /\b(SEFALANA\s+HOLDING|SEFALANA)\b/i, ticker: "SEFALANA" },
-        { pattern: /\b(CHOBE\s+HOLDINGS|CHOBE)\b/i, ticker: "CHOBE" },
-        { pattern: /\b(BOTSWANA\s+INSURANCE\s+HOLDINGS|BIHL)\b/i, ticker: "BIHL" },
-        { pattern: /\b(PRIME\s+TIME|PRIMETIME)\b/i, ticker: "PRIMETIME" },
-        { pattern: /\b(RDCP|RDC\s+PROPERTIES)\b/i, ticker: "RDCP" },
-        { pattern: /\b(ENGEN\s+BOTSWANA|ENGEN)\b/i, ticker: "ENGEN" },
-        { pattern: /\b(CA\s+SALES|CASALES)\b/i, ticker: "CASALES" },
-        { pattern: /\b(MINERGY)\b/i, ticker: "MINERGY" },
-        { pattern: /\b(SHUMBA\s+COAL|SHUMBA)\b/i, ticker: "SHUMBA" }
-    ];
 
-    function cleanSym(raw) {
-        if (!raw) return "";
-        let s = String(raw).trim().toUpperCase();
-        s = s.replace(/^BSE[:\s-]+/i, "").trim();
-        if (!s || s === "BSE" || s === "X-NEWS" || s === "GENERAL" || s === "NEWS" || s === "PORTFOLIO") {
-            return "";
-        }
-        if (typeof EXTRA_TICKER_ALIASES === "object" && EXTRA_TICKER_ALIASES[s]) {
-            s = EXTRA_TICKER_ALIASES[s];
-        }
-        if (typeof normalizeTicker === "function") {
-            s = normalizeTicker(s);
-        }
-        return s;
-    }
-
-    function inferTickerFromText(text) {
-        const content = String(text || "").trim();
-        if (!content) return "";
-
-        // 1. Check explicit ticker inside parentheses e.g. (FNBB) or (TLOU)
-        const parenMatches = content.match(/\(([A-Z]{2,12})\)/g);
-        if (parenMatches) {
-            for (const m of parenMatches) {
-                const candidate = cleanSym(m.slice(1, -1));
-                if (candidate) return candidate;
-            }
-        }
-
-        // 2. Check known BSE company & project keywords
-        for (const entry of COMPANY_KEYWORD_TICKERS) {
-            if (entry.pattern.test(content)) {
-                return cleanSym(entry.ticker) || entry.ticker;
-            }
-        }
-
-        // 3. Check against known STOCKS symbols as whole words
-        if (typeof STOCKS !== "undefined" && Array.isArray(STOCKS)) {
-            for (const st of STOCKS) {
-                const sym = cleanSym(st && st.symbol);
-                if (!sym || sym.length < 2) continue;
-                const wordRegex = new RegExp(`\\b${sym.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\b`, "i");
-                if (wordRegex.test(content)) {
-                    return sym;
-                }
-            }
-        }
-
-        return "";
-    }
-
-    function patchNewsArrays() {
-        const candidateArrays = [
-            window.newsItems,
-            window.marketNews,
-            window.xnewsData,
-            window.disclosures,
-            typeof NEWS_ITEMS !== "undefined" ? NEWS_ITEMS : null
-        ].filter(Array.isArray);
-
-        candidateArrays.forEach(arr => {
-            arr.forEach(item => {
-                if (!item || typeof item !== "object") return;
-                const existing = cleanSym(item.ticker || item.symbol || item.code);
-                if (existing) {
-                    item.ticker = existing;
-                    return;
-                }
-                const combinedText = [
-                    item.title,
-                    item.headline,
-                    item.summary,
-                    item.description,
-                    item.company,
-                    item.issuer,
-                    item.category,
 // --- REFINED SMART TICKER RESOLVER FOR ALL BSE X-NEWS ITEMS ---
 (function setupSmartNewsTickerTags() {
     const NON_TICKER_TAGS = new Set([
@@ -853,7 +762,6 @@ const DIVIDEND_OVERRIDES = {
         const content = String(text || "").trim();
         if (!content) return "";
 
-        // 1. Explicit uppercase ticker inside parentheses, e.g. (FNBB) or (TLOU)
         const parenMatches = content.match(/\(([A-Z]{2,12})\)/g);
         if (parenMatches) {
             for (const m of parenMatches) {
@@ -862,14 +770,12 @@ const DIVIDEND_OVERRIDES = {
             }
         }
 
-        // 2. Known company & project keywords
         for (const entry of COMPANY_KEYWORD_TICKERS) {
             if (entry.pattern.test(content)) {
                 return cleanSym(entry.ticker) || entry.ticker;
             }
         }
 
-        // 3. Whole-word match against STOCKS symbols
         if (typeof STOCKS !== "undefined" && Array.isArray(STOCKS)) {
             for (const st of STOCKS) {
                 const sym = cleanSym(st && st.symbol);
@@ -903,7 +809,6 @@ const DIVIDEND_OVERRIDES = {
             }
         });
 
-        // Also scan any array on window whose items look like news/disclosures
         Object.keys(window).forEach(key => {
             try {
                 const val = window[key];
@@ -1000,5 +905,3 @@ const DIVIDEND_OVERRIDES = {
         newsContainer._hasNewsTickerObserver = true;
     }
 })();
-
-
