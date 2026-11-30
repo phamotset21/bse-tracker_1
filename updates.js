@@ -3,8 +3,8 @@ window.BSE_UPDATES_RECORD = [
     {
         version: "v1.0.3",
         date: "2026-11-30",
-        summary: "Figure cards, auto-hide expired IPO banner & market symbol sparklines",
-        details: "Added figure-card styling for dashboard and countdown units, auto-hid the Stanbic IPO banner after 2026-11-27T17:00:00, and added mini sparkline charts beside market symbols."
+        summary: "Figure cards, auto-hide expired IPO banner & interactive market sparklines",
+        details: "Added figure-card styling for dashboard and countdown units, auto-hid the Stanbic IPO banner after 2026-11-27T17:00:00, and added clickable sparkline charts beside market symbols linked to simulated price history."
     },
     {
         version: "v1.0.2",
@@ -45,8 +45,6 @@ const DIVIDEND_OVERRIDES = {
         payDate: "2026-12-10",
         payMonth: 11
     }
-    // Add future dividend or metadata overrides here by ticker symbol:
-    // "LETSHEGO": { divAmount: 0.0675, exDate: "2026-04-30", payDate: "2026-05-22", payMonth: 4 }
 };
 
 (function applyUpdatesPatch() {
@@ -88,7 +86,6 @@ const DIVIDEND_OVERRIDES = {
 
     applyOverridesToStocks();
 
-    // Wrap fetchLiveMarketData so dividend overrides & aliases stay applied after every Supabase sync
     if (typeof window.fetchLiveMarketData === "function" && !window.fetchLiveMarketData._hasUpdatesPatch) {
         const originalFetch = window.fetchLiveMarketData;
         window.fetchLiveMarketData = async function(manual = false) {
@@ -105,7 +102,6 @@ const DIVIDEND_OVERRIDES = {
         window.fetchLiveMarketData._hasUpdatesPatch = true;
     }
 
-    // Helper you can call anytime from DevTools console: printUpdatesTrackRecord()
     window.printUpdatesTrackRecord = function() {
         console.table(window.BSE_UPDATES_RECORD);
         return window.BSE_UPDATES_RECORD;
@@ -241,150 +237,12 @@ const DIVIDEND_OVERRIDES = {
     setInterval(syncIpoBannerVisibility, 1000);
 })();
 
-// --- MINI PRICE CHART BESIDE MARKET SYMBOLS ---
-(function setupMarketSymbolSparklines() {
-    const sparklineInstances = new Map();
-
-    if (!document.getElementById("bse-symbol-sparkline-style")) {
-        const style = document.createElement("style");
-        style.id = "bse-symbol-sparkline-style";
-        style.textContent = `
-            .market-symbol-chart-wrap {
-                width: 72px;
-                height: 28px;
-                flex-shrink: 0;
-                display: flex;
-                align-items: center;
-                justify-content: center;
-                pointer-events: none;
-            }
-            .market-symbol-chart-wrap canvas {
-                width: 100% !important;
-                height: 100% !important;
-            }
-        `;
-        document.head.appendChild(style);
-    }
-
-    function getTickerHistory(symbol, currentPrice) {
-        const cleanSymbol = String(symbol || "").trim().toUpperCase();
-        const price = Number(currentPrice) > 0 ? Number(currentPrice) : 1;
-
-        const store = window.priceHistory || window.marketHistory || window.historicalPrices;
-        if (store && Array.isArray(store[cleanSymbol]) && store[cleanSymbol].length > 1) {
-            return store[cleanSymbol].slice(-12).map(item =>
-                typeof item === "object" && item !== null
-                    ? Number(item.price ?? item.close ?? item.value ?? price)
-                    : Number(item)
-            );
-        }
-
-        let seed = 0;
-        for (let i = 0; i < cleanSymbol.length; i++) {
-            seed = (seed * 31 + cleanSymbol.charCodeAt(i)) % 100000;
-        }
-
-        const points = [];
-        const steps = 8;
-        for (let i = 0; i < steps; i++) {
-            const wave = Math.sin((seed % 17) * 0.4 + i * 0.85) * 0.025;
-            const drift = ((i - (steps - 1)) / steps) * 0.015;
-            const factor = 1 + wave + drift;
-            points.push(Number((price * factor).toFixed(4)));
-        }
-        points[points.length - 1] = price;
-        return points;
-    }
-
-    function renderSymbolSparklines() {
-        const grid = document.getElementById("market-prices-grid");
-        if (!grid || typeof window.Chart === "undefined") return;
-
-        for (const [canvasId, chart] of sparklineInstances.entries()) {
-            if (!document.getElementById(canvasId)) {
-                chart.destroy();
-                sparklineInstances.delete(canvasId);
-            }
-        }
-
-        const rows = grid.querySelectorAll(".price-row");
-        rows.forEach((row, index) => {
-            const infoEl = row.querySelector(".price-info");
-            const actionsEl = row.querySelector(".price-actions");
-            if (!infoEl || !actionsEl) return;
-
-            const textLines = (infoEl.innerText || "").split("\n").map(s => s.trim()).filter(Boolean);
-            const firstLine = textLines[0] || "";
-            const symbol = (firstLine.split("•")[0] || firstLine.split(" ")[0] || `TICKER${index}`).trim().toUpperCase();
-            const priceMatch = firstLine.match(/P\s*([0-9,]+(?:\.[0-9]+)?)/i);
-            const currentPrice = priceMatch ? parseFloat(priceMatch[1].replace(/,/g, "")) : 0;
-
-            let wrap = row.querySelector(".market-symbol-chart-wrap");
-            if (!wrap) {
-                wrap = document.createElement("div");
-                wrap.className = "market-symbol-chart-wrap";
-                const canvas = document.createElement("canvas");
-                canvas.id = `bse-spark-${symbol}-${index}`;
-                wrap.appendChild(canvas);
-                row.insertBefore(wrap, actionsEl);
-            }
-
-            const canvas = wrap.querySelector("canvas");
-            const series = getTickerHistory(symbol, currentPrice);
-            const isUp = series[series.length - 1] >= series[0];
-            const strokeColor = isUp ? "#00e676" : "#ff5722";
-
-            if (sparklineInstances.has(canvas.id)) {
-                sparklineInstances.get(canvas.id).destroy();
-                sparklineInstances.delete(canvas.id);
-            }
-
-            const chart = new window.Chart(canvas.getContext("2d"), {
-                type: "line",
-                data: {
-                    labels: series.map((_, i) => i + 1),
-                    datasets: [{
-                        data: series,
-                        borderColor: strokeColor,
-                        borderWidth: 1.8,
-                        pointRadius: 0,
-                        tension: 0.35,
-                        fill: false
-                    }]
-                },
-                options: {
-                    responsive: true,
-                    maintainAspectRatio: false,
-                    animation: false,
-                    plugins: {
-                        legend: { display: false },
-                        tooltip: { enabled: false },
-                        datalabels: { display: false }
-                    },
-                    scales: {
-                        x: { display: false },
-                        y: {
-                            display: false,
-                            min: Math.min(...series) * 0.995,
-                            max: Math.max(...series) * 1.005
-                        }
-                    }
-                }
-            });
-
-            sparklineInstances.set(canvas.id, chart);
-        });
-    }
-
-    window.renderMarketSymbolSparklines = renderSymbolSparklines;
-
 // --- INTERACTIVE MINI SPARKLINE LINK TO SIMULATED PRICE HISTORY ---
 (function setupMarketSymbolSparklines() {
     const sparklineInstances = new Map();
     let detailChartInstance = null;
     let activeDetailContext = null;
 
-    // Realistic BSE liquidity & volatility profiles (low-liquidity BSE stocks trade in tight steps)
     const TICKER_PROFILES = {
         "ANG":      { vol: 0.032, stepSize: 0.05,  trend: 0.04  },
         "AND":      { vol: 0.025, stepSize: 0.25,  trend: 0.02  },
@@ -514,10 +372,6 @@ const DIVIDEND_OVERRIDES = {
         return Number((Math.round(value / s) * s).toFixed(4));
     }
 
-    /**
-     * Generates a realistic simulated price history ending at currentPrice (as of 2026-11-30).
-     * Uses mean-reverting random walk + deterministic BSE ticker seed so each stock behaves naturally.
-     */
     function simulatePriceHistory(symbol, currentPrice, period = "1M") {
         const cleanSym = String(symbol || "BSE").trim().toUpperCase();
         const anchorPrice = Number(currentPrice) > 0 ? Number(currentPrice) : 1.0;
@@ -532,11 +386,10 @@ const DIVIDEND_OVERRIDES = {
         const cfg = periodConfig[period] || periodConfig["1M"];
         const seedBase = hashSymbol(`${cleanSym}:${period}`);
 
-        // Build walk backwards/forwards so the final point equals exact currentPrice
         const rawWalk = [anchorPrice];
         let level = anchorPrice;
         const totalMove = anchorPrice * profile.trend * cfg.scaleVol;
-        let startTarget = Math.max(profile.stepSize, anchorPrice - totalMove);
+        const startTarget = Math.max(profile.stepSize, anchorPrice - totalMove);
 
         for (let i = cfg.points - 1; i >= 1; i--) {
             const s = (seedBase + i * 7919) % 10000;
@@ -553,7 +406,6 @@ const DIVIDEND_OVERRIDES = {
             rawWalk.unshift(level);
         }
 
-        // Smoothly pull start toward startTarget while locking last point to exact currentPrice
         const firstVal = rawWalk[0];
         const driftCorrection = startTarget - firstVal;
         const n = rawWalk.length;
