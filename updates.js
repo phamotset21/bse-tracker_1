@@ -1,6 +1,12 @@
 // --- BSE TRACKER UPDATES & CHANGE TRACK RECORD ---
 window.BSE_UPDATES_RECORD = [
     {
+        version: "v1.0.3",
+        date: "2026-11-30",
+        summary: "Figure cards, auto-hide expired IPO banner & market symbol sparklines",
+        details: "Added figure-card styling for dashboard and countdown units, auto-hid the Stanbic IPO banner after 2026-11-27T17:00:00, and added mini sparkline charts beside market symbols."
+    },
+    {
         version: "v1.0.2",
         date: "2026-11-30",
         summary: "Turnstar dividend schedule & ticker alias normalization",
@@ -48,7 +54,9 @@ const DIVIDEND_OVERRIDES = {
         Object.assign(TICKER_ALIASES, EXTRA_TICKER_ALIASES);
     }
 
-    if (typeof STOCKS !== "undefined" && Array.isArray(STOCKS)) {
+    function applyOverridesToStocks() {
+        if (typeof STOCKS === "undefined" || !Array.isArray(STOCKS)) return;
+
         Object.entries(DIVIDEND_OVERRIDES).forEach(([sym, patch]) => {
             const targetSym = (typeof normalizeTicker === "function") ? normalizeTicker(sym) : sym;
             const existing = STOCKS.find(s => ((typeof normalizeTicker === "function") ? normalizeTicker(s.symbol) : s.symbol) === targetSym);
@@ -78,22 +86,19 @@ const DIVIDEND_OVERRIDES = {
         });
     }
 
+    applyOverridesToStocks();
+
     // Wrap fetchLiveMarketData so dividend overrides & aliases stay applied after every Supabase sync
     if (typeof window.fetchLiveMarketData === "function" && !window.fetchLiveMarketData._hasUpdatesPatch) {
         const originalFetch = window.fetchLiveMarketData;
         window.fetchLiveMarketData = async function(manual = false) {
             const res = await originalFetch.apply(this, arguments);
-            if (typeof STOCKS !== "undefined" && Array.isArray(STOCKS)) {
-                Object.entries(DIVIDEND_OVERRIDES).forEach(([sym, patch]) => {
-                    const targetSym = (typeof normalizeTicker === "function") ? normalizeTicker(sym) : sym;
-                    const item = STOCKS.find(s => ((typeof normalizeTicker === "function") ? normalizeTicker(s.symbol) : s.symbol) === targetSym);
-                    if (item) {
-                        Object.assign(item, patch);
-                    }
-                });
-                if (typeof saveAndRender === "function") {
-                    saveAndRender();
-                }
+            applyOverridesToStocks();
+            if (typeof saveAndRender === "function") {
+                saveAndRender();
+            }
+            if (typeof window.renderMarketSymbolSparklines === "function") {
+                setTimeout(window.renderMarketSymbolSparklines, 60);
             }
             return res;
         };
@@ -108,8 +113,10 @@ const DIVIDEND_OVERRIDES = {
 
     if (typeof saveAndRender === "function") {
         saveAndRender();
+    }
+})();
 
-        // --- FIGURE CARD STYLING FOR DASHBOARD & COUNTDOWN NUMBERS ---
+// --- FIGURE CARD STYLING FOR DASHBOARD & COUNTDOWN NUMBERS ---
 (function applyFigureCardStyles() {
     if (!document.getElementById("bse-figure-card-style")) {
         const style = document.createElement("style");
@@ -168,7 +175,6 @@ const DIVIDEND_OVERRIDES = {
             const titleEl = box.querySelector(".stat-title") || box.querySelector("span");
             const valEl = box.querySelector(".stat-value") || box.querySelector("strong");
             if (titleEl && valEl && titleEl !== valEl) {
-                // Ensure label sits cleanly on top and figure value is prominent below
                 if (box.firstElementChild !== titleEl) {
                     box.prepend(titleEl);
                 }
@@ -203,7 +209,7 @@ const DIVIDEND_OVERRIDES = {
     }
 })();
 
-        // --- AUTO-HIDE EXPIRED STANBIC IPO CARD ---
+// --- AUTO-HIDE EXPIRED STANBIC IPO CARD ---
 (function setupAutoHideIpoCard() {
     const IPO_CLOSE_TIMESTAMP = new Date("2026-11-27T17:00:00").getTime();
 
@@ -235,7 +241,7 @@ const DIVIDEND_OVERRIDES = {
     setInterval(syncIpoBannerVisibility, 1000);
 })();
 
-        // --- MINI PRICE CHART BESIDE MARKET SYMBOLS ---
+// --- MINI PRICE CHART BESIDE MARKET SYMBOLS ---
 (function setupMarketSymbolSparklines() {
     const sparklineInstances = new Map();
 
@@ -244,8 +250,8 @@ const DIVIDEND_OVERRIDES = {
         style.id = "bse-symbol-sparkline-style";
         style.textContent = `
             .market-symbol-chart-wrap {
-                width: 74px;
-                height: 30px;
+                width: 72px;
+                height: 28px;
                 flex-shrink: 0;
                 display: flex;
                 align-items: center;
@@ -264,7 +270,6 @@ const DIVIDEND_OVERRIDES = {
         const cleanSymbol = String(symbol || "").trim().toUpperCase();
         const price = Number(currentPrice) > 0 ? Number(currentPrice) : 1;
 
-        // Use real historical arrays from app.js if present
         const store = window.priceHistory || window.marketHistory || window.historicalPrices;
         if (store && Array.isArray(store[cleanSymbol]) && store[cleanSymbol].length > 1) {
             return store[cleanSymbol].slice(-12).map(item =>
@@ -274,7 +279,6 @@ const DIVIDEND_OVERRIDES = {
             );
         }
 
-        // Deterministic gentle sparkline anchored to current price when no multi-point series is loaded
         let seed = 0;
         for (let i = 0; i < cleanSymbol.length; i++) {
             seed = (seed * 31 + cleanSymbol.charCodeAt(i)) % 100000;
@@ -296,7 +300,6 @@ const DIVIDEND_OVERRIDES = {
         const grid = document.getElementById("market-prices-grid");
         if (!grid || typeof window.Chart === "undefined") return;
 
-        // Destroy stale chart instances no longer in DOM
         for (const [canvasId, chart] of sparklineInstances.entries()) {
             if (!document.getElementById(canvasId)) {
                 chart.destroy();
@@ -373,9 +376,17 @@ const DIVIDEND_OVERRIDES = {
         });
     }
 
-    renderSymbolSparklines();
+    window.renderMarketSymbolSparklines = renderSymbolSparklines;
 
-    // Re-render when search input filters the list
+    renderSymbolSparklines();
+    setTimeout(renderSymbolSparklines, 250);
+
+    document.addEventListener("click", (e) => {
+        if (e.target && e.target.closest("#nav-btn-markets, .nav-item")) {
+            setTimeout(renderSymbolSparklines, 60);
+        }
+    });
+
     const searchInput = document.getElementById("market-search-input");
     if (searchInput && !searchInput._hasSparklineListener) {
         searchInput.addEventListener("input", () => {
@@ -384,7 +395,6 @@ const DIVIDEND_OVERRIDES = {
         searchInput._hasSparklineListener = true;
     }
 
-    // Re-render whenever market grid is updated in DOM
     const grid = document.getElementById("market-prices-grid");
     if (grid && typeof MutationObserver !== "undefined" && !grid._hasSparklineObserver) {
         const observer = new MutationObserver(() => {
@@ -392,8 +402,5 @@ const DIVIDEND_OVERRIDES = {
         });
         observer.observe(grid, { childList: true, subtree: true });
         grid._hasSparklineObserver = true;
-    }
-})();
-
     }
 })();
