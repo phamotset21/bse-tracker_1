@@ -797,33 +797,178 @@ const DIVIDEND_OVERRIDES = {
                     item.company,
                     item.issuer,
                     item.category,
-                    item.tag
+// --- REFINED SMART TICKER RESOLVER FOR ALL BSE X-NEWS ITEMS ---
+(function setupSmartNewsTickerTags() {
+    const NON_TICKER_TAGS = new Set([
+        "", "BSE", "X-NEWS", "INTERIM", "FINANCIAL", "ANNOUNCEMENT",
+        "NOTICE", "REPORT", "TRADING", "CAUTIONARY", "GENERAL",
+        "NEWS", "PORTFOLIO", "MARKET", "UPDATE", "RESULTS"
+    ]);
+
+    const COMPANY_KEYWORD_TICKERS = [
+        { pattern: /\b(SEROWE\s+CBM|PITSE\s+PILOT|LESEDI|MMEI|TLOU\s+ENERGY|TLOU)\b/i, ticker: "TLOU" },
+        { pattern: /\b(ANGLO\s+AMERICAN|STEELMAKING\s+COAL|DE\s+BEERS|AAL)\b/i, ticker: "ANG" },
+        { pattern: /\b(INVESTEC\s+PLC|INVESTEC\s+LIMITED|INVESTEC)\b/i, ticker: "INVESTEC" },
+        { pattern: /\b(FIRST\s+NATIONAL\s+BANK\s+OF\s+BOTSWANA|FNB\s+BOTSWANA|FNBB)\b/i, ticker: "FNBB" },
+        { pattern: /\b(ACCESS\s+BANK\s+BOTSWANA|ACCESS\s+BANK|ACCESS)\b/i, ticker: "ACCESS" },
+        { pattern: /\b(SEED\s+CO|SEEDCO)\b/i, ticker: "SEEDCO" },
+        { pattern: /\b(TURNSTAR\s+HOLDINGS|TURNSTAR)\b/i, ticker: "TURNSTAR" },
+        { pattern: /\b(LETSHEGO\s+HOLDINGS|LETSHEGO)\b/i, ticker: "LETSHEGO" },
+        { pattern: /\b(BOTSWANA\s+TELECOMMUNICATIONS|BTCL)\b/i, ticker: "BTCL" },
+        { pattern: /\b(ABSA\s+BANK\s+OF\s+BOTSWANA|ABSA|BARCLAYS)\b/i, ticker: "BARC" },
+        { pattern: /\b(STANDARD\s+CHARTERED|STANCHART)\b/i, ticker: "STANCHART" },
+        { pattern: /\b(STANBIC\s+BANK\s+BOTSWANA|STANBIC)\b/i, ticker: "STANBIC" },
+        { pattern: /\b(LUCARA\s+DIAMOND|LUCARA)\b/i, ticker: "LUC" },
+        { pattern: /\b(SECHABA\s+BREWERY|SECHABA)\b/i, ticker: "SECHABA" },
+        { pattern: /\b(SEFALANA\s+HOLDING|SEFALANA)\b/i, ticker: "SEFALANA" },
+        { pattern: /\b(CHOBE\s+HOLDINGS|CHOBE)\b/i, ticker: "CHOBE" },
+        { pattern: /\b(BOTSWANA\s+INSURANCE\s+HOLDINGS|BIHL)\b/i, ticker: "BIHL" },
+        { pattern: /\b(PRIME\s+TIME|PRIMETIME)\b/i, ticker: "PRIMETIME" },
+        { pattern: /\b(RDCP|RDC\s+PROPERTIES)\b/i, ticker: "RDCP" },
+        { pattern: /\b(ENGEN\s+BOTSWANA|ENGEN)\b/i, ticker: "ENGEN" },
+        { pattern: /\b(CA\s+SALES|CASALES)\b/i, ticker: "CASALES" },
+        { pattern: /\b(MINERGY)\b/i, ticker: "MINERGY" },
+        { pattern: /\b(SHUMBA\s+COAL|SHUMBA)\b/i, ticker: "SHUMBA" },
+        { pattern: /\b(CRESTA\s+MARAKANELO|CRESTA)\b/i, ticker: "CRESTA" },
+        { pattern: /\b(G4S\s+BOTSWANA|G4S)\b/i, ticker: "G4S" },
+        { pattern: /\b(OLYMPIA\s+CAPITAL|OLYMPIA)\b/i, ticker: "OLYMPIA" },
+        { pattern: /\b(NEW\s+AFRICAN\s+PROPERTIES|NAP)\b/i, ticker: "NAP" }
+    ];
+
+    function cleanSym(raw) {
+        if (!raw) return "";
+        let s = String(raw).trim().toUpperCase();
+        s = s.replace(/^BSE[:\s-]+/i, "").trim();
+        if (NON_TICKER_TAGS.has(s)) return "";
+        if (typeof EXTRA_TICKER_ALIASES === "object" && EXTRA_TICKER_ALIASES[s]) {
+            s = EXTRA_TICKER_ALIASES[s];
+        }
+        if (typeof normalizeTicker === "function") {
+            s = normalizeTicker(s);
+        }
+        return NON_TICKER_TAGS.has(s) ? "" : s;
+    }
+
+    function inferTickerFromText(text) {
+        const content = String(text || "").trim();
+        if (!content) return "";
+
+        // 1. Explicit uppercase ticker inside parentheses, e.g. (FNBB) or (TLOU)
+        const parenMatches = content.match(/\(([A-Z]{2,12})\)/g);
+        if (parenMatches) {
+            for (const m of parenMatches) {
+                const candidate = cleanSym(m.slice(1, -1));
+                if (candidate) return candidate;
+            }
+        }
+
+        // 2. Known company & project keywords
+        for (const entry of COMPANY_KEYWORD_TICKERS) {
+            if (entry.pattern.test(content)) {
+                return cleanSym(entry.ticker) || entry.ticker;
+            }
+        }
+
+        // 3. Whole-word match against STOCKS symbols
+        if (typeof STOCKS !== "undefined" && Array.isArray(STOCKS)) {
+            for (const st of STOCKS) {
+                const sym = cleanSym(st && st.symbol);
+                if (!sym || sym.length < 2 || NON_TICKER_TAGS.has(sym)) continue;
+                const wordRegex = new RegExp(`\\b${sym.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\b`, "i");
+                if (wordRegex.test(content)) {
+                    return sym;
+                }
+            }
+        }
+
+        return "";
+    }
+
+    function getAllNewsArrays() {
+        const arrays = [];
+        const seen = new Set();
+
+        const directCandidates = [
+            window.newsItems,
+            window.marketNews,
+            window.xnewsData,
+            window.disclosures,
+            typeof NEWS_ITEMS !== "undefined" ? NEWS_ITEMS : null
+        ];
+
+        directCandidates.forEach(arr => {
+            if (Array.isArray(arr) && !seen.has(arr)) {
+                seen.add(arr);
+                arrays.push(arr);
+            }
+        });
+
+        // Also scan any array on window whose items look like news/disclosures
+        Object.keys(window).forEach(key => {
+            try {
+                const val = window[key];
+                if (Array.isArray(val) && !seen.has(val) && val.length > 0) {
+                    const sample = val[0];
+                    if (sample && typeof sample === "object" && ("title" in sample || "headline" in sample || "summary" in sample || "disclosure" in sample)) {
+                        seen.add(val);
+                        arrays.push(val);
+                    }
+                }
+            } catch (_) {}
+        });
+
+        return arrays;
+    }
+
+    function buildLookupByTitle() {
+        const map = new Map();
+        getAllNewsArrays().forEach(arr => {
+            arr.forEach(item => {
+                if (!item || typeof item !== "object") return;
+                const existing = cleanSym(item.ticker || item.symbol || item.code || item.bse_code);
+                const fullBlob = [
+                    item.ticker, item.symbol, item.code, item.company, item.issuer,
+                    item.title, item.headline, item.summary, item.description,
+                    item.details, item.url, item.link, item.pdf_url, item.category, item.tag
                 ].filter(Boolean).join(" ");
 
-                const resolved = inferTickerFromText(combinedText);
+                const resolved = existing || inferTickerFromText(fullBlob);
                 if (resolved) {
                     item.ticker = resolved;
                     if (!item.symbol) item.symbol = resolved;
+                    const titleKey = String(item.title || item.headline || "").trim().toLowerCase();
+                    if (titleKey) map.set(titleKey, resolved);
                 }
             });
         });
+        return map;
     }
 
     function patchRenderedNewsDom() {
-        patchNewsArrays();
+        const titleLookup = buildLookupByTitle();
         const container = document.getElementById("pinned-news-container");
         if (!container) return;
 
         const items = container.querySelectorAll(".news-item");
         items.forEach(itemEl => {
-            const textBlock = itemEl.innerText || "";
-            const resolved = inferTickerFromText(textBlock);
+            const links = Array.from(itemEl.querySelectorAll("a[href]")).map(a => a.href).join(" ");
+            const textBlock = `${itemEl.innerText || ""} ${links}`;
+
+            let resolved = inferTickerFromText(textBlock);
+            if (!resolved) {
+                const firstHeading = itemEl.querySelector("h1, h2, h3, h4, strong, .news-title");
+                const hText = (firstHeading ? firstHeading.textContent : "").trim().toLowerCase();
+                if (hText && titleLookup.has(hText)) {
+                    resolved = titleLookup.get(hText);
+                }
+            }
+
             if (!resolved) return;
 
             const tags = itemEl.querySelectorAll(".news-tag");
             tags.forEach(tagEl => {
                 const currentTag = (tagEl.textContent || "").trim().toUpperCase();
-                if (!currentTag || currentTag === "BSE" || currentTag === "X-NEWS") {
+                if (NON_TICKER_TAGS.has(currentTag)) {
                     tagEl.textContent = resolved;
                 }
             });
@@ -832,7 +977,6 @@ const DIVIDEND_OVERRIDES = {
 
     window.resolveBseNewsTickers = patchRenderedNewsDom;
 
-    // Wrap fetchLiveMarketData so newly synced X-News disclosures get resolved tickers immediately
     if (typeof window.fetchLiveMarketData === "function" && !window.fetchLiveMarketData._hasNewsTickerPatch) {
         const origFetch = window.fetchLiveMarketData;
         window.fetchLiveMarketData = async function() {
@@ -856,4 +1000,5 @@ const DIVIDEND_OVERRIDES = {
         newsContainer._hasNewsTickerObserver = true;
     }
 })();
+
 
