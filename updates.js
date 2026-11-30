@@ -108,5 +108,100 @@ const DIVIDEND_OVERRIDES = {
 
     if (typeof saveAndRender === "function") {
         saveAndRender();
+
+        // --- FIGURE CARD STYLING FOR DASHBOARD & COUNTDOWN NUMBERS ---
+(function applyFigureCardStyles() {
+    if (!document.getElementById("bse-figure-card-style")) {
+        const style = document.createElement("style");
+        style.id = "bse-figure-card-style";
+        style.textContent = `
+            .figure-card {
+                background: var(--input-bg);
+                border: 1px solid var(--card-border);
+                border-left: 3px solid var(--accent-orange);
+                border-radius: 16px;
+                padding: 12px 10px;
+                display: flex;
+                flex-direction: column;
+                align-items: center;
+                justify-content: center;
+                text-align: center;
+                box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06);
+                transition: transform 0.18s ease, border-color 0.2s ease;
+            }
+            .figure-card:hover {
+                transform: translateY(-1px);
+                border-color: var(--accent-orange);
+            }
+            .figure-card strong {
+                font-size: 1.08rem;
+                font-weight: 700;
+                line-height: 1.25;
+                color: var(--text-main);
+            }
+            .figure-card span {
+                font-size: 0.7rem;
+                color: var(--text-muted);
+                margin-top: 4px;
+            }
+            .summary-grid .figure-card strong,
+            .metrics-grid .figure-card strong {
+                color: var(--accent-orange);
+            }
+            #dash-total-pl.figure-value-positive {
+                color: var(--success-color) !important;
+            }
+            #dash-total-pl.figure-value-negative {
+                color: var(--danger-color) !important;
+            }
+        `;
+        document.head.appendChild(style);
+    }
+
+    function enhanceFigureCards() {
+        document.querySelectorAll(".cd-box, .countdown-unit").forEach(el => {
+            el.classList.add("figure-card");
+        });
+
+        document.querySelectorAll(".stat-box, .metric-box").forEach(box => {
+            box.classList.add("figure-card");
+            const titleEl = box.querySelector(".stat-title") || box.querySelector("span");
+            const valEl = box.querySelector(".stat-value") || box.querySelector("strong");
+            if (titleEl && valEl && titleEl !== valEl) {
+                // Ensure label sits cleanly on top and figure value is prominent below
+                if (box.firstElementChild !== titleEl) {
+                    box.prepend(titleEl);
+                }
+                if (box.lastElementChild !== valEl) {
+                    box.append(valEl);
+                }
+            }
+        });
+
+        const plEl = document.getElementById("dash-total-pl");
+        if (plEl) {
+            const raw = (plEl.textContent || "").trim();
+            plEl.classList.remove("figure-value-positive", "figure-value-negative");
+            if (raw.startsWith("-")) {
+                plEl.classList.add("figure-value-negative");
+            } else {
+                plEl.classList.add("figure-value-positive");
+            }
+        }
+    }
+
+    enhanceFigureCards();
+
+    if (typeof window.saveAndRender === "function" && !window.saveAndRender._hasFigureCards) {
+        const origSaveAndRender = window.saveAndRender;
+        window.saveAndRender = function() {
+            const result = origSaveAndRender.apply(this, arguments);
+            enhanceFigureCards();
+            return result;
+        };
+        window.saveAndRender._hasFigureCards = true;
+    }
+})();
+
     }
 })();
