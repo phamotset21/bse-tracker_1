@@ -203,5 +203,37 @@ const DIVIDEND_OVERRIDES = {
     }
 })();
 
+        // --- AUTO-HIDE EXPIRED STANBIC IPO CARD ---
+(function setupAutoHideIpoCard() {
+    const IPO_CLOSE_TIMESTAMP = new Date("2026-11-27T17:00:00").getTime();
+
+    function syncIpoBannerVisibility() {
+        const isExpired = Date.now() >= IPO_CLOSE_TIMESTAMP;
+        const countdownEls = [
+            document.getElementById("ipo-days"),
+            document.getElementById("ipo-hours"),
+            document.getElementById("ipo-mins"),
+            document.getElementById("ipo-secs")
+        ];
+
+        countdownEls.forEach(el => {
+            if (!el) return;
+            const parentCard = el.closest(".ipo-banner, .ipo-timer-card, .glass-card");
+            if (!parentCard) return;
+
+            if (isExpired) {
+                parentCard.style.display = "none";
+                parentCard.setAttribute("data-ipo-expired", "true");
+            } else {
+                parentCard.style.display = "";
+                parentCard.removeAttribute("data-ipo-expired");
+            }
+        });
+    }
+
+    syncIpoBannerVisibility();
+    setInterval(syncIpoBannerVisibility, 1000);
+})();
+
     }
 })();
