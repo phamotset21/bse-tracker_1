@@ -235,5 +235,165 @@ const DIVIDEND_OVERRIDES = {
     setInterval(syncIpoBannerVisibility, 1000);
 })();
 
+        // --- MINI PRICE CHART BESIDE MARKET SYMBOLS ---
+(function setupMarketSymbolSparklines() {
+    const sparklineInstances = new Map();
+
+    if (!document.getElementById("bse-symbol-sparkline-style")) {
+        const style = document.createElement("style");
+        style.id = "bse-symbol-sparkline-style";
+        style.textContent = `
+            .market-symbol-chart-wrap {
+                width: 74px;
+                height: 30px;
+                flex-shrink: 0;
+                display: flex;
+                align-items: center;
+                justify-content: center;
+                pointer-events: none;
+            }
+            .market-symbol-chart-wrap canvas {
+                width: 100% !important;
+                height: 100% !important;
+            }
+        `;
+        document.head.appendChild(style);
+    }
+
+    function getTickerHistory(symbol, currentPrice) {
+        const cleanSymbol = String(symbol || "").trim().toUpperCase();
+        const price = Number(currentPrice) > 0 ? Number(currentPrice) : 1;
+
+        // Use real historical arrays from app.js if present
+        const store = window.priceHistory || window.marketHistory || window.historicalPrices;
+        if (store && Array.isArray(store[cleanSymbol]) && store[cleanSymbol].length > 1) {
+            return store[cleanSymbol].slice(-12).map(item =>
+                typeof item === "object" && item !== null
+                    ? Number(item.price ?? item.close ?? item.value ?? price)
+                    : Number(item)
+            );
+        }
+
+        // Deterministic gentle sparkline anchored to current price when no multi-point series is loaded
+        let seed = 0;
+        for (let i = 0; i < cleanSymbol.length; i++) {
+            seed = (seed * 31 + cleanSymbol.charCodeAt(i)) % 100000;
+        }
+
+        const points = [];
+        const steps = 8;
+        for (let i = 0; i < steps; i++) {
+            const wave = Math.sin((seed % 17) * 0.4 + i * 0.85) * 0.025;
+            const drift = ((i - (steps - 1)) / steps) * 0.015;
+            const factor = 1 + wave + drift;
+            points.push(Number((price * factor).toFixed(4)));
+        }
+        points[points.length - 1] = price;
+        return points;
+    }
+
+    function renderSymbolSparklines() {
+        const grid = document.getElementById("market-prices-grid");
+        if (!grid || typeof window.Chart === "undefined") return;
+
+        // Destroy stale chart instances no longer in DOM
+        for (const [canvasId, chart] of sparklineInstances.entries()) {
+            if (!document.getElementById(canvasId)) {
+                chart.destroy();
+                sparklineInstances.delete(canvasId);
+            }
+        }
+
+        const rows = grid.querySelectorAll(".price-row");
+        rows.forEach((row, index) => {
+            const infoEl = row.querySelector(".price-info");
+            const actionsEl = row.querySelector(".price-actions");
+            if (!infoEl || !actionsEl) return;
+
+            const textLines = (infoEl.innerText || "").split("\n").map(s => s.trim()).filter(Boolean);
+            const firstLine = textLines[0] || "";
+            const symbol = (firstLine.split("•")[0] || firstLine.split(" ")[0] || `TICKER${index}`).trim().toUpperCase();
+            const priceMatch = firstLine.match(/P\s*([0-9,]+(?:\.[0-9]+)?)/i);
+            const currentPrice = priceMatch ? parseFloat(priceMatch[1].replace(/,/g, "")) : 0;
+
+            let wrap = row.querySelector(".market-symbol-chart-wrap");
+            if (!wrap) {
+                wrap = document.createElement("div");
+                wrap.className = "market-symbol-chart-wrap";
+                const canvas = document.createElement("canvas");
+                canvas.id = `bse-spark-${symbol}-${index}`;
+                wrap.appendChild(canvas);
+                row.insertBefore(wrap, actionsEl);
+            }
+
+            const canvas = wrap.querySelector("canvas");
+            const series = getTickerHistory(symbol, currentPrice);
+            const isUp = series[series.length - 1] >= series[0];
+            const strokeColor = isUp ? "#00e676" : "#ff5722";
+
+            if (sparklineInstances.has(canvas.id)) {
+                sparklineInstances.get(canvas.id).destroy();
+                sparklineInstances.delete(canvas.id);
+            }
+
+            const chart = new window.Chart(canvas.getContext("2d"), {
+                type: "line",
+                data: {
+                    labels: series.map((_, i) => i + 1),
+                    datasets: [{
+                        data: series,
+                        borderColor: strokeColor,
+                        borderWidth: 1.8,
+                        pointRadius: 0,
+                        tension: 0.35,
+                        fill: false
+                    }]
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    animation: false,
+                    plugins: {
+                        legend: { display: false },
+                        tooltip: { enabled: false },
+                        datalabels: { display: false }
+                    },
+                    scales: {
+                        x: { display: false },
+                        y: {
+                            display: false,
+                            min: Math.min(...series) * 0.995,
+                            max: Math.max(...series) * 1.005
+                        }
+                    }
+                }
+            });
+
+            sparklineInstances.set(canvas.id, chart);
+        });
+    }
+
+    renderSymbolSparklines();
+
+    // Re-render when search input filters the list
+    const searchInput = document.getElementById("market-search-input");
+    if (searchInput && !searchInput._hasSparklineListener) {
+        searchInput.addEventListener("input", () => {
+            setTimeout(renderSymbolSparklines, 30);
+        });
+        searchInput._hasSparklineListener = true;
+    }
+
+    // Re-render whenever market grid is updated in DOM
+    const grid = document.getElementById("market-prices-grid");
+    if (grid && typeof MutationObserver !== "undefined" && !grid._hasSparklineObserver) {
+        const observer = new MutationObserver(() => {
+            renderSymbolSparklines();
+        });
+        observer.observe(grid, { childList: true, subtree: true });
+        grid._hasSparklineObserver = true;
+    }
+})();
+
     }
 })();
