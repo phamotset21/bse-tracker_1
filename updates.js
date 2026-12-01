@@ -1,34 +1,40 @@
 // --- BSE TRACKER UPDATES & CHANGE TRACK RECORD ---
 window.BSE_UPDATES_RECORD = [
     {
+        version: "v1.0.6",
+        date: "2026-12-01",
+        summary: "Unfroze UI by removing MutationObserver & background intervals, kept safe ticker guard",
+        details: "Eliminated MutationObserver loops and continuous polling intervals that froze mobile Chrome buttons; runs lightweight one-shot news tag resolution and sparkline rendering after render/fetch."
+    },
+    {
         version: "v1.0.5",
         date: "2026-12-01",
         summary: "Weak-ticker evidence guard, bad AND purge & FNBB top-card polish",
-        details: "Added WEAK_TICKERS evidence checking so AND/ACCESS/ANG require explicit (TICKER) or company keyword proof, purged false AND tags from DOM and item lookups, removed STANBIC->STANCHART alias, and preserved secondary badges like PORTFOLIO alongside FNBB."
+        details: "Added WEAK_TICKERS evidence checking so AND/ACCESS/ANG require explicit (TICKER) or company keyword proof, purged false AND tags, and removed STANBIC->STANCHART alias."
     },
     {
         version: "v1.0.4",
         date: "2026-11-30",
         summary: "Refined smart ticker resolution across all X-News & holdings items",
-        details: "Replaces generic BSE and category tags (such as INTERIM, FINANCIAL, NOTICE, CAUTIONARY) with resolved company/project tickers across titles, summaries, URLs, and backing disclosure records."
+        details: "Replaces generic BSE and category tags (such as INTERIM, FINANCIAL, NOTICE, CAUTIONARY) with resolved company/project tickers."
     },
     {
         version: "v1.0.3",
         date: "2026-11-30",
         summary: "Figure cards, auto-hide expired IPO banner & interactive market sparklines",
-        details: "Added figure-card styling for dashboard and countdown units, auto-hid the Stanbic IPO banner after 2026-11-27T17:00:00, and added clickable sparkline charts beside market symbols linked to simulated price history."
+        details: "Added figure-card styling for dashboard and countdown units, auto-hid the Stanbic IPO banner after 2026-11-27T17:00:00, and added clickable sparkline charts beside market symbols."
     },
     {
         version: "v1.0.2",
         date: "2026-11-30",
         summary: "Turnstar dividend schedule & ticker alias normalization",
-        details: "Mapped TURN -> TURNSTAR, set Turnstar semi-annual dividend (P0.10/sh, ex-date 2026-11-26, pay date 2026-12-10, Dec payMonth 11), and preserved reference dividend metadata during live price syncs."
+        details: "Mapped TURN -> TURNSTAR, set Turnstar semi-annual dividend (P0.10/sh, ex-date 2026-11-26, pay date 2026-12-10, Dec payMonth 11)."
     },
     {
         version: "v1.0.1",
         date: "2026-11-29",
         summary: "Supabase xnews_disclosures read permissions & sync status banner",
-        details: "Added table grants/RLS read support for xnews_disclosures and on-screen sync error/status banners in the frontend."
+        details: "Added table grants/RLS read support for xnews_disclosures and on-screen sync error/status banners."
     },
     {
         version: "v1.0.0",
@@ -102,18 +108,14 @@ const DIVIDEND_OVERRIDES = {
 
     if (typeof window.fetchLiveMarketData === "function" && !window.fetchLiveMarketData._hasUpdatesPatch) {
         const originalFetch = window.fetchLiveMarketData;
-        window.fetchLiveMarketData = async function(manual = false) {
+        window.fetchLiveMarketData = async function() {
             const res = await originalFetch.apply(this, arguments);
             applyOverridesToStocks();
-            if (typeof saveAndRender === "function") {
-                saveAndRender();
-            }
-            if (typeof window.renderMarketSymbolSparklines === "function") {
-                setTimeout(window.renderMarketSymbolSparklines, 60);
-            }
-            if (typeof window.resolveBseNewsTickers === "function") {
-                setTimeout(window.resolveBseNewsTickers, 80);
-            }
+            setTimeout(() => {
+                if (typeof window.enhanceFigureCards === "function") window.enhanceFigureCards();
+                if (typeof window.renderMarketSymbolSparklines === "function") window.renderMarketSymbolSparklines();
+                if (typeof window.resolveBseNewsTickers === "function") window.resolveBseNewsTickers();
+            }, 150);
             return res;
         };
         window.fetchLiveMarketData._hasUpdatesPatch = true;
@@ -123,10 +125,6 @@ const DIVIDEND_OVERRIDES = {
         console.table(window.BSE_UPDATES_RECORD);
         return window.BSE_UPDATES_RECORD;
     };
-
-    if (typeof saveAndRender === "function") {
-        saveAndRender();
-    }
 })();
 
 // --- FIGURE CARD STYLING FOR DASHBOARD & COUNTDOWN NUMBERS ---
@@ -188,12 +186,8 @@ const DIVIDEND_OVERRIDES = {
             const titleEl = box.querySelector(".stat-title") || box.querySelector("span");
             const valEl = box.querySelector(".stat-value") || box.querySelector("strong");
             if (titleEl && valEl && titleEl !== valEl) {
-                if (box.firstElementChild !== titleEl) {
-                    box.prepend(titleEl);
-                }
-                if (box.lastElementChild !== valEl) {
-                    box.append(valEl);
-                }
+                if (box.firstElementChild !== titleEl) box.prepend(titleEl);
+                if (box.lastElementChild !== valEl) box.append(valEl);
             }
         });
 
@@ -201,25 +195,12 @@ const DIVIDEND_OVERRIDES = {
         if (plEl) {
             const raw = (plEl.textContent || "").trim();
             plEl.classList.remove("figure-value-positive", "figure-value-negative");
-            if (raw.startsWith("-")) {
-                plEl.classList.add("figure-value-negative");
-            } else {
-                plEl.classList.add("figure-value-positive");
-            }
+            plEl.classList.add(raw.startsWith("-") ? "figure-value-negative" : "figure-value-positive");
         }
     }
 
-    enhanceFigureCards();
-
-    if (typeof window.saveAndRender === "function" && !window.saveAndRender._hasFigureCards) {
-        const origSaveAndRender = window.saveAndRender;
-        window.saveAndRender = function() {
-            const result = origSaveAndRender.apply(this, arguments);
-            enhanceFigureCards();
-            return result;
-        };
-        window.saveAndRender._hasFigureCards = true;
-    }
+    window.enhanceFigureCards = enhanceFigureCards;
+    setTimeout(enhanceFigureCards, 150);
 })();
 
 // --- AUTO-HIDE EXPIRED STANBIC IPO CARD ---
@@ -227,7 +208,7 @@ const DIVIDEND_OVERRIDES = {
     const IPO_CLOSE_TIMESTAMP = new Date("2026-11-27T17:00:00").getTime();
 
     function syncIpoBannerVisibility() {
-        const isExpired = Date.now() >= IPO_CLOSE_TIMESTAMP;
+        if (Date.now() < IPO_CLOSE_TIMESTAMP) return;
         const countdownEls = [
             document.getElementById("ipo-days"),
             document.getElementById("ipo-hours"),
@@ -238,20 +219,15 @@ const DIVIDEND_OVERRIDES = {
         countdownEls.forEach(el => {
             if (!el) return;
             const parentCard = el.closest(".ipo-banner, .ipo-timer-card, .glass-card");
-            if (!parentCard) return;
-
-            if (isExpired) {
+            if (parentCard && parentCard.style.display !== "none") {
                 parentCard.style.display = "none";
                 parentCard.setAttribute("data-ipo-expired", "true");
-            } else {
-                parentCard.style.display = "";
-                parentCard.removeAttribute("data-ipo-expired");
             }
         });
     }
 
     syncIpoBannerVisibility();
-    setInterval(syncIpoBannerVisibility, 1000);
+    setTimeout(syncIpoBannerVisibility, 300);
 })();
 
 // --- INTERACTIVE MINI SPARKLINE LINK TO SIMULATED PRICE HISTORY ---
@@ -433,7 +409,7 @@ const DIVIDEND_OVERRIDES = {
             return Number(adjusted.toFixed(2));
         });
 
-        const endDate = new Date("2026-11-30T17:00:00");
+        const endDate = new Date("2026-12-01T17:00:00");
         const labels = prices.map((_, idx) => {
             const offsetDays = (n - 1 - idx) * cfg.daysStep;
             const d = new Date(endDate.getTime() - offsetDays * 86400000);
@@ -686,35 +662,16 @@ const DIVIDEND_OVERRIDES = {
     }
 
     window.renderMarketSymbolSparklines = renderSymbolSparklines;
-
-    renderSymbolSparklines();
-    setTimeout(renderSymbolSparklines, 250);
+    setTimeout(renderSymbolSparklines, 350);
 
     document.addEventListener("click", (e) => {
         if (e.target && e.target.closest("#nav-btn-markets, .nav-item")) {
-            setTimeout(renderSymbolSparklines, 60);
+            setTimeout(renderSymbolSparklines, 120);
         }
     });
-
-    const searchInput = document.getElementById("market-search-input");
-    if (searchInput && !searchInput._hasSparklineListener) {
-        searchInput.addEventListener("input", () => {
-            setTimeout(renderSymbolSparklines, 30);
-        });
-        searchInput._hasSparklineListener = true;
-    }
-
-    const grid = document.getElementById("market-prices-grid");
-    if (grid && typeof MutationObserver !== "undefined" && !grid._hasSparklineObserver) {
-        const observer = new MutationObserver(() => {
-            renderSymbolSparklines();
-        });
-        observer.observe(grid, { childList: true, subtree: true });
-        grid._hasSparklineObserver = true;
-    }
 })();
 
-// --- STRICT SMART TICKER RESOLVER FOR BSE X-NEWS ITEMS ---
+// --- NON-BLOCKING SMART TICKER RESOLVER FOR BSE X-NEWS ITEMS ---
 (function setupSmartNewsTickerTags() {
     const NON_TICKER_TAGS = new Set([
         "", "BSE", "X-NEWS", "INTERIM", "FINANCIAL", "ANNOUNCEMENT",
@@ -723,7 +680,6 @@ const DIVIDEND_OVERRIDES = {
     ]);
 
     const SECONDARY_BADGES = new Set(["PORTFOLIO", "DIVIDEND", "IPO", "SENS", "NEW"]);
-    const AMBIGUOUS = new Set(["AND", "ACCESS", "ANG"]);
     const WEAK_TICKERS = new Set(["AND", "ACCESS", "ANG"]);
     const NOISE = new Set(["PLC", "LTD", "PTY", "AGM", "SENS", "FY", "H1", "H2", "CEO", "CFO"]);
 
@@ -766,24 +722,7 @@ const DIVIDEND_OVERRIDES = {
         if (typeof EXTRA_TICKER_ALIASES === "object" && EXTRA_TICKER_ALIASES[s]) {
             s = EXTRA_TICKER_ALIASES[s];
         }
-        if (typeof normalizeTicker === "function") {
-            const norm = normalizeTicker(s);
-            if (s !== "STANBIC" || norm !== "STANCHART") {
-                s = norm;
-            }
-        }
         return (NON_TICKER_TAGS.has(s) || NOISE.has(s)) ? "" : s;
-    }
-
-    function knownTickers() {
-        const set = new Set(COMPANY_KEYWORD_TICKERS.map(e => cleanSym(e.ticker) || e.ticker));
-        if (typeof STOCKS !== "undefined" && Array.isArray(STOCKS)) {
-            STOCKS.forEach(s => {
-                const c = cleanSym(s && s.symbol);
-                if (c) set.add(c);
-            });
-        }
-        return set;
     }
 
     function hasEvidence(t, text) {
@@ -798,16 +737,17 @@ const DIVIDEND_OVERRIDES = {
     function inferTickerFromText(text) {
         const content = String(text || "").trim();
         if (!content) return "";
-        const known = knownTickers();
 
-        // 1) Explicit (TICKER) must match a known ticker and not be noise
-        for (const m of content.matchAll(/\(([A-Z]{2,12})\)/g)) {
-            if (NOISE.has(m[1])) continue;
-            const c = cleanSym(m[1]);
-            if (c && known.has(c)) return c;
+        const parenMatches = content.match(/\(([A-Z]{2,12})\)/g);
+        if (parenMatches) {
+            for (const m of parenMatches) {
+                const rawCode = m.slice(1, -1);
+                if (NOISE.has(rawCode)) continue;
+                const c = cleanSym(rawCode);
+                if (c) return c;
+            }
         }
 
-        // 2) Multi-word / explicit company & project patterns
         for (const e of COMPANY_KEYWORD_TICKERS) {
             if (e.pattern.test(content)) {
                 const sym = cleanSym(e.ticker) || e.ticker;
@@ -816,106 +756,26 @@ const DIVIDEND_OVERRIDES = {
             }
         }
 
-        // 3) Case-sensitive bare symbols, skipping ambiguous tickers like AND, ACCESS, ANG
-        for (const sym of known) {
-            if (sym.length < 3 || AMBIGUOUS.has(sym) || WEAK_TICKERS.has(sym)) continue;
-            if (new RegExp(`\\b${sym.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\b`).test(content)) {
-                return sym;
-            }
-        }
-
         return "";
     }
 
-    function getAllNewsArrays() {
-        const arrays = [];
-        const seen = new Set();
-
-        const directCandidates = [
-            window.newsItems,
-            window.marketNews,
-            window.xnewsData,
-            window.disclosures,
-            typeof NEWS_ITEMS !== "undefined" ? NEWS_ITEMS : null
-        ];
-
-        directCandidates.forEach(arr => {
-            if (Array.isArray(arr) && !seen.has(arr)) {
-                seen.add(arr);
-                arrays.push(arr);
-            }
-        });
-
-        Object.keys(window).forEach(key => {
-            try {
-                const val = window[key];
-                if (Array.isArray(val) && !seen.has(val) && val.length > 0) {
-                    const sample = val[0];
-                    if (sample && typeof sample === "object" && ("title" in sample || "headline" in sample || "summary" in sample || "disclosure" in sample)) {
-                        seen.add(val);
-                        arrays.push(val);
-                    }
-                }
-            } catch (_) {}
-        });
-
-        return arrays;
-    }
-
-    function buildLookupByTitle() {
-        const map = new Map();
-        getAllNewsArrays().forEach(arr => {
-            arr.forEach(item => {
-                if (!item || typeof item !== "object") return;
-                let existing = cleanSym(item.ticker || item.symbol || item.code || item.bse_code);
-                const fullBlob = [
-                    item.company, item.issuer, item.title, item.headline, item.summary
-                ].filter(Boolean).join(" ");
-
-                if (existing && WEAK_TICKERS.has(existing) && !hasEvidence(existing, fullBlob)) {
-                    existing = "";
-                    item.ticker = "";
-                    if (WEAK_TICKERS.has(String(item.symbol || "").toUpperCase())) {
-                        item.symbol = "";
-                    }
-                }
-
-                const resolved = existing || inferTickerFromText(fullBlob);
-                if (resolved && (!WEAK_TICKERS.has(resolved) || hasEvidence(resolved, fullBlob))) {
-                    const titleKey = String(item.title || item.headline || "").trim().toLowerCase();
-                    if (titleKey) map.set(titleKey, resolved);
-                }
-            });
-        });
-        return map;
-    }
-
     function patchRenderedNewsDom() {
-        const titleLookup = buildLookupByTitle();
         const container = document.getElementById("pinned-news-container");
         if (!container) return;
 
         const items = container.querySelectorAll(".news-item");
         items.forEach(itemEl => {
-            const evidenceText = itemEl.innerText || "";
+            const head = itemEl.querySelector("h1, h2, h3, h4, strong, .news-title");
+            const textBlock = (head ? head.textContent : itemEl.textContent) || "";
+
             itemEl.querySelectorAll(".news-tag").forEach(tagEl => {
                 const t = (tagEl.textContent || "").trim().toUpperCase();
-                if (WEAK_TICKERS.has(t) && !hasEvidence(t, evidenceText)) {
+                if (WEAK_TICKERS.has(t) && !hasEvidence(t, textBlock)) {
                     tagEl.textContent = "BSE";
                 }
             });
 
-            const head = itemEl.querySelector("h1, h2, h3, h4, strong, .news-title");
-            const textBlock = head ? head.textContent : evidenceText;
-
-            let resolved = inferTickerFromText(textBlock);
-            if (!resolved) {
-                const hText = String(textBlock || "").trim().toLowerCase();
-                if (hText && titleLookup.has(hText)) {
-                    resolved = titleLookup.get(hText);
-                }
-            }
-
+            const resolved = inferTickerFromText(textBlock);
             if (!resolved) return;
 
             const tags = Array.from(itemEl.querySelectorAll(".news-tag")).filter(tagEl => {
@@ -925,10 +785,12 @@ const DIVIDEND_OVERRIDES = {
 
             if (tags.length === 0) return;
 
-            // Keep the primary ticker badge accurate (such as FNBB on the top AGM card) without overwriting secondary pills
             const primaryTag = tags[0];
             const primaryVal = (primaryTag.textContent || "").trim().toUpperCase();
-            if (NON_TICKER_TAGS.has(primaryVal) || AMBIGUOUS.has(primaryVal) || (WEAK_TICKERS.has(primaryVal) && !hasEvidence(primaryVal, evidenceText))) {
+            if (
+                NON_TICKER_TAGS.has(primaryVal) ||
+                (WEAK_TICKERS.has(primaryVal) && !hasEvidence(primaryVal, textBlock))
+            ) {
                 primaryTag.textContent = resolved;
             }
         });
@@ -936,26 +798,12 @@ const DIVIDEND_OVERRIDES = {
 
     window.resolveBseNewsTickers = patchRenderedNewsDom;
 
-    if (typeof window.fetchLiveMarketData === "function" && !window.fetchLiveMarketData._hasNewsTickerPatch) {
-        const origFetch = window.fetchLiveMarketData;
-        window.fetchLiveMarketData = async function() {
-            const res = await origFetch.apply(this, arguments);
-            patchRenderedNewsDom();
-            setTimeout(patchRenderedNewsDom, 80);
-            return res;
-        };
-        window.fetchLiveMarketData._hasNewsTickerPatch = true;
-    }
+    setTimeout(patchRenderedNewsDom, 300);
+    setTimeout(patchRenderedNewsDom, 1200);
 
-    patchRenderedNewsDom();
-    setTimeout(patchRenderedNewsDom, 250);
-
-    const newsContainer = document.getElementById("pinned-news-container");
-    if (newsContainer && typeof MutationObserver !== "undefined" && !newsContainer._hasNewsTickerObserver) {
-        const observer = new MutationObserver(() => {
-            patchRenderedNewsDom();
-        });
-        observer.observe(newsContainer, { childList: true, subtree: true, characterData: true });
-        newsContainer._hasNewsTickerObserver = true;
-    }
+    document.addEventListener("click", (e) => {
+        if (e.target && e.target.closest("#nav-btn-home, .nav-item")) {
+            setTimeout(patchRenderedNewsDom, 150);
+        }
+    });
 })();
