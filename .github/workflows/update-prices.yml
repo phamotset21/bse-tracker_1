@@ -20,7 +20,7 @@ jobs:
 
       - name: Install Dependencies
         run: |
-          pip install requests playwright
+          pip install requests playwright pypdf
           playwright install chromium
           playwright install-deps
 
@@ -31,7 +31,12 @@ jobs:
           MANSA_API_KEY: ${{ secrets.MANSA_API_KEY }}
         run: |
           python - <<'PY'
-          import os, re, sys, requests
+          import io
+          import os
+          import re
+          import sys
+          import requests
+          from pypdf import PdfReader
           from playwright.sync_api import sync_playwright
 
           SUPABASE_URL = os.environ['SUPABASE_URL'].rstrip('/')
@@ -47,6 +52,48 @@ jobs:
 
           errors = []
           valid_tickers = {"BSE"}
+
+          COMPANY_TO_TICKER = {
+              r"\bBBS\s+BANK(\s+LIMITED)?\b|\bBBS\b": "BBS",
+              r"\bINVESTEC\b": "INVESTEC",
+              r"\bFIRST\s+NATIONAL\s+BANK\s+OF\s+BOTSWANA\b|\bFNBB\b": "FNBB",
+              r"\bTLOU\s+ENERGY\b|\bTLOU\b": "TLOU",
+              r"\bTURNSTAR\b": "TURNSTAR",
+              r"\bLETSHEGO\b": "LETSHEGO",
+              r"\bBOTSWANA\s+TELECOMMUNICATIONS\b|\bBTCL\b": "BTCL",
+              r"\bSECHABA\b": "SECHABA",
+              r"\bBIHL\b": "BIHL",
+              r"\bLUCARA\b": "LUC",
+          }
+
+          def extract_ticker_from_pdf_bytes(pdf_bytes: bytes, fallback_ticker: str = "BSE") -> str:
+              try:
+                  reader = PdfReader(io.BytesIO(pdf_bytes))
+                  first_page_text = (reader.pages[0].extract_text() or "") if reader.pages else ""
+                  header_sample = "\n".join(first_page_text.splitlines()[:25]).upper()
+
+                  for pattern, sym in COMPANY_TO_TICKER.items():
+                      if re.search(pattern, header_sample):
+                          return sym
+              except Exception:
+                  pass
+              return fallback_ticker
+
+          def fetch_pdf_ticker(pdf_url: str, fallback_ticker: str = "BSE") -> str:
+              if not pdf_url or ".pdf" not in pdf_url.lower():
+                  return fallback_ticker
+              try:
+                  resp = requests.get(
+                      pdf_url,
+                      headers={"User-Agent": "Mozilla/5.0"},
+                      timeout=20
+                  )
+                  resp.raise_for_status()
+                  if resp.content:
+                      return extract_ticker_from_pdf_bytes(resp.content, fallback_ticker=fallback_ticker)
+              except Exception as err:
+                  print(f"PDF lookup skipped for {pdf_url}: {err}")
+              return fallback_ticker
 
           # ==========================================
           # 1. SYNC PRICES
@@ -114,6 +161,7 @@ jobs:
           print("\nStarting News Sync...")
 
           ticker_map = {
+              "BBS BANK": "BBS", "BBS": "BBS",
               "FNBB": "FNBB", "FIRST NATIONAL BANK": "FNBB",
               "ABSA": "ABSA", "BARCLAYS": "ABSA",
               "BTCL": "BTCL", "BOTSWANA TELECOMMUNICATIONS": "BTCL",
@@ -199,6 +247,9 @@ jobs:
                       if re.search(rf'\b{re.escape(key)}\b', combined):
                           ticker = sym
                           break
+
+                  if ticker == "BSE":
+                      ticker = fetch_pdf_ticker(pdf_url, fallback_ticker="BSE")
 
                   safe_ticker = ticker if ticker in valid_tickers else "BSE"
 
