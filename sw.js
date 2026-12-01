@@ -1,12 +1,13 @@
-const CACHE_NAME = 'bse-tracker-v40'; // Bumped to v7 to force update!
+const CACHE_NAME = 'bse-tracker-v41'; // Bumped from v40 to force cache refresh
 const ASSETS_TO_CACHE = [
   './',
   './index.html',
   './style.css',
   './app.js',
+  './updates.js',
   './manifest.json',
-  './prices.json', // Added
-  './news.json',   // Added
+  './prices.json',
+  './news.json',
   'https://cdn.jsdelivr.net/npm/chart.js',
   'https://cdn.jsdelivr.net/npm/chartjs-plugin-datalabels@2.2.0'
 ];
@@ -28,7 +29,7 @@ self.addEventListener('activate', (event) => {
       return Promise.all(
         cacheNames.map((cache) => {
           if (cache !== CACHE_NAME) {
-            return caches.delete(cache); // Delete the old broken caches
+            return caches.delete(cache); // Delete old caches
           }
         })
       );
@@ -38,20 +39,19 @@ self.addEventListener('activate', (event) => {
 });
 
 // Fetch strategy: Network First, fallback to Cache
-// (Network first ensures you always get the newest prices and news when online)
 self.addEventListener('fetch', (event) => {
   event.respondWith(
     fetch(event.request)
       .then((response) => {
-        // If the fetch is successful, clone it and save it to the cache
-        const responseClone = response.clone();
-        caches.open(CACHE_NAME).then((cache) => {
-          cache.put(event.request, responseClone);
-        });
+        if (response && response.status === 200 && event.request.method === 'GET') {
+          const responseClone = response.clone();
+          caches.open(CACHE_NAME).then((cache) => {
+            cache.put(event.request, responseClone);
+          });
+        }
         return response;
       })
       .catch(() => {
-        // If network fails (offline), try to get it from the cache
         return caches.match(event.request);
       })
   );
