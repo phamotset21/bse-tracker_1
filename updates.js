@@ -710,7 +710,9 @@ const DIVIDEND_OVERRIDES = {
         { pattern: /\b(CRESTA\s+MARAKANELO|CRESTA)\b/i, ticker: "CRESTA" },
         { pattern: /\b(G4S\s+BOTSWANA|G4S)\b/i, ticker: "G4S" },
         { pattern: /\b(OLYMPIA\s+CAPITAL|OLYMPIA)\b/i, ticker: "OLYMPIA" },
-        { pattern: /\b(NEW\s+AFRICAN\s+PROPERTIES|NAP)\b/i, ticker: "NAP" }
+        { pattern: /\b(NEW\s+AFRICAN\s+PROPERTIES|NAP)\b/i, ticker: "NAP" },
+        { pattern: /\b(BBS\s+BANK\s+LIMITED|BBS\s+BANK|BBS)\b/i, ticker: "BBS" },
+
     ];
 
     function cleanSym(raw) {
