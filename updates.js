@@ -712,6 +712,17 @@ const DIVIDEND_OVERRIDES = {
         { pattern: /\b(OLYMPIA\s+CAPITAL|OLYMPIA)\b/i, ticker: "OLYMPIA" },
         { pattern: /\b(NEW\s+AFRICAN\s+PROPERTIES|NAP)\b/i, ticker: "NAP" },
         { pattern: /\b(BBS\s+BANK\s+LIMITED|BBS\s+BANK|BBS)\b/i, ticker: "BBS" },
+        { pattern: /\b(CHOBE\s+HOLDINGS\s+LIMITED|CHOBE\s+HOLDINGS|CHOBE)\b/i, ticker: "CHOBE" },
+{ pattern: /\b(LETSHEGO\s+AFRICA\s+HOLDINGS\s+LIMITED|LETSHEGO\s+HOLDINGS\s+LIMITED|LETSHEGO)\b/i, ticker: "LETSHEGO" },
+{ pattern: /\b(PRIMETIME\s+PROPERTY\s+HOLDINGS\s+LIMITED|PRIMETIME\s+PROPERTY|PRIMETIME)\b/i, ticker: "PRIMETIME" },
+{ pattern: /\b(ENGEN\s+BOTSWANA\s+LIMITED|ENGEN\s+BOTSWANA|ENGEN)\b/i, ticker: "ENGEN" },
+{ pattern: /\b(MINERGY\s+LIMITED|MINERGY)\b/i, ticker: "MINERGY" },
+{ pattern: /\b(ACCESS\s+BANK\s+BOTSWANA\s+LIMITED|ACCESS\s+BANK\s+BOTSWANA|ACCESS\s+BANK|ACCESS)\b/i, ticker: "ACCESS" },
+{ pattern: /\b(BOTSWANA\s+SAVINGS\s+BANK|BSB)\b/i, ticker: "BSB" },
+{ pattern: /\b(STANDARD\s+CHARTERED\s+BANK\s+BOTSWANA\s+LIMITED|STANDARD\s+CHARTERED|STANCHART|SCBB)\b/i, ticker: "STANCHART" },
+{ pattern: /\b(INVESTEC\s+LIMITED|INVESTEC\s+PLC|INVESTEC)\b/i, ticker: "INVESTEC" },
+{ pattern: /\b(BOTSWANA\s+DEVELOPMENT\s+CORPORATION\s+LIMITED|BOTSWANA\s+DEVELOPMENT\s+CORPORATION|BDC)\b/i, ticker: "BDC" },
+
 
     ];
 
