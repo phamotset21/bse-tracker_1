@@ -809,3 +809,27 @@ const DIVIDEND_OVERRIDES = {
         }
     });
 })();
+window.shareBseTrackerApp = async function() {
+    const shareData = {
+        title: "BSE Tracker — Botswana Stock Exchange",
+        text: "Track live BSE stock prices, dividends, and X-News disclosures:",
+        url: window.location.origin + window.location.pathname
+    };
+
+    if (navigator.share) {
+        try {
+            await navigator.share(shareData);
+            return;
+        } catch (err) {
+            if (err && err.name === "AbortError") return;
+        }
+    }
+
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+        await navigator.clipboard.writeText(shareData.url);
+        alert("App link copied to clipboard!");
+    } else {
+        prompt("Copy and share this link:", shareData.url);
+    }
+};
+
