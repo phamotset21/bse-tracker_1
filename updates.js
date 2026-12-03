@@ -844,7 +844,7 @@ window.shareBseTrackerApp = async function() {
     }
 };
 // =========================================================
-// 1. BSE TICKER FILTER & AUTO-SYNC FOR NEW LISTINGS
+// 1. BSE TICKER EXCLUSIONS
 // =========================================================
 const NON_BSE_EXCLUSIONS = new Set([
     "BDC", "BSB", "ABBL", "SCBB", "PTPH", "SEF", "SECH",
@@ -852,73 +852,74 @@ const NON_BSE_EXCLUSIONS = new Set([
     "MIN", "BTE", "OCCL", "ANGL", "INVE"
 ]);
 
-function filterValidBseTickers(tickers) {
-    return (tickers || [])
-        .filter(t => {
-            const sym = String(t.symbol || "").trim().toUpperCase();
-            if (!sym || t.is_active === false) return false;
-            if (NON_BSE_EXCLUSIONS.has(sym)) return false;
-            // Exclude corporate/govt bond codes (e.g., BW007, BBS005) while keeping ETFs
-            if (/^[A-Z]{2,5}\d{2,}$/.test(sym) && !sym.endsWith("-ETF")) return false;
-            return true;
-        })
-        .sort((a, b) => a.symbol.localeCompare(b.symbol));
-}
-
 // =========================================================
 // 2. AUTOMATIC DIVIDEND STATUS (UPCOMING vs. PAID)
 // =========================================================
 function getAutoDividendStatus(exDateStr, payDateStr) {
-    // Current date in Botswana (UTC+2) as YYYY-MM-DD
     const botswanaNow = new Date(Date.now() + 2 * 60 * 60 * 1000);
     const today = botswanaNow.toISOString().slice(0, 10);
 
-    if (!payDateStr && !exDateStr) {
-        return { label: "NO SCHEDULED DIVIDEND", prefix: "EST", isPaid: false };
-    }
     if (payDateStr && today >= payDateStr) {
-        return { label: "PAID DIVIDEND", prefix: "PAID", isPaid: true };
+        return { label: "PAID DIVIDEND", isPaid: true };
     }
     if (exDateStr && today >= exDateStr && (!payDateStr || today < payDateStr)) {
-        return { label: "UPCOMING PAYMENT", prefix: "EST", isPaid: false };
+        return { label: "UPCOMING PAYMENT", isPaid: false };
     }
-    return { label: "UPCOMING DIVIDEND", prefix: "EST", isPaid: false };
+    return { label: "UPCOMING DIVIDEND", isPaid: false };
 }
 
-// Auto-refresh dividend cards & marketplace list once app.js finishes rendering
-function applyDynamicMarketAndDividendPatches() {
-    // 1) Patch Dividend Schedule cards already rendered on screen
-    const cards = document.querySelectorAll("#dividend-schedule-list > div, .dividend-card");
-    cards.forEach(card => {
-        const text = card.innerText || "";
-        const payMatch = text.match(/PAYMENT\s+(\d{4}-\d{2}-\d{2})/i);
-        const exMatch = text.match(/EX-DIVIDEND\s+(\d{4}-\d{2}-\d{2})/i);
-        if (!payMatch && !exMatch) return;
+function patchDividendsAndMarkets() {
+    // 1) Find every element on the page whose exact text is "ANNOUNCED DIVIDEND"
+    document.querySelectorAll("div, span, small, p, strong, label").forEach(el => {
+        if (el.children.length > 0) return;
+        const txt = el.textContent.trim();
+        if (!/^ANNOUNCED DIVIDEND$/i.test(txt)) return;
 
+        // Walk up to the parent dividend card containing PAYMENT / EX-DIVIDEND dates
+        let card = el.parentElement;
+        while (card && card !== document.body && !/PAYMENT\s+\d{4}-\d{2}-\d{2}/i.test(card.innerText || "")) {
+            card = card.parentElement;
+        }
+        if (!card || card === document.body) return;
+
+        const cardText = card.innerText || "";
+        const payMatch = cardText.match(/PAYMENT\s+(\d{4}-\d{2}-\d{2})/i);
+        const exMatch = cardText.match(/EX-DIVIDEND\s+(\d{4}-\d{2}-\d{2})/i);
         const status = getAutoDividendStatus(exMatch ? exMatch[1] : null, payMatch ? payMatch[1] : null);
 
-        // Replace static "ANNOUNCED DIVIDEND" label
-        card.querySelectorAll("*").forEach(el => {
-            if (el.children.length === 0 && /ANNOUNCED DIVIDEND/i.test(el.textContent)) {
-                el.textContent = status.label;
-                el.style.color = status.isPaid ? "#16a34a" : "#ea580c";
-            }
-            if (el.children.length === 0 && status.isPaid && /^EST:\s*/i.test(el.textContent.trim())) {
-                el.textContent = el.textContent.replace(/^EST:/i, "PAID:");
-            }
-        });
+        el.textContent = status.label;
+        el.style.color = status.isPaid ? "#22c55e" : "#f97316";
+
+        // Swap "EST:" to "PAID:" on cards whose payment date has passed
+        if (status.isPaid) {
+            card.querySelectorAll("div, span, small, p, strong").forEach(sub => {
+                if (sub.children.length === 0 && /^EST:\s*/i.test(sub.textContent.trim())) {
+                    sub.textContent = sub.textContent.replace(/^EST:/i, "PAID:");
+                }
+            });
+        }
     });
 
-    // 2) Hide any stray non-BSE cards in Markets view & update datalist
+    // 2) Hide non-BSE / duplicate ticker rows in Markets
     document.querySelectorAll("[data-symbol]").forEach(el => {
-        const sym = (el.getAttribute("data-symbol") || "").toUpperCase();
-        if (NON_BSE_EXCLUSIONS.has(sym)) el.remove();
+        const sym = (el.getAttribute("data-symbol") || "").trim().toUpperCase();
+        if (NON_BSE_EXCLUSIONS.has(sym)) el.style.display = "none";
     });
 }
 
-// Run on load and whenever DOM updates after Supabase fetch
+// Re-apply automatically whenever tabs switch or Supabase data renders
+let patchScheduled = false;
+const uiObserver = new MutationObserver(() => {
+    if (patchScheduled) return;
+    patchScheduled = true;
+    requestAnimationFrame(() => {
+        patchDividendsAndMarkets();
+        patchScheduled = false;
+    });
+});
+
 window.addEventListener("DOMContentLoaded", () => {
-    setTimeout(applyDynamicMarketAndDividendPatches, 600);
-    setTimeout(applyDynamicMarketAndDividendPatches, 2000);
+    patchDividendsAndMarkets();
+    uiObserver.observe(document.body, { childList: true, subtree: true });
 });
 
