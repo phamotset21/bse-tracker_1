@@ -51,15 +51,17 @@ jobs:
           }
 
           errors = []
-          valid_tickers = {"BSE"}
+          valid_tickers = set()
 
-          # Map Mansa API tickers to official BSE tickers to prevent duplicates
+          # Map Mansa API tickers to canonical BSE tickers to prevent duplicates
           api_to_bse = {
               "BARC": "ABSA", "ANG": "ANGLO", "INV": "INVESTEC", "PRIM": "PRIMETIME",
               "OLYM": "OLYMPIA", "MIN": "MINERGY", "SEFA": "SEFALANA", "CHOP": "CHOPPIES",
               "LETS": "LETSHEGO", "SCIL": "SEEDCO", "SHU": "SHUMBA", "STAN": "STANCHART",
-              "LUCA": "LUC", "NEWG": "NEWGOLD", "NGPL": "NEWPALLADIUM", "NGPT": "NEWPLATINUM",
-              "CA-SALES": "CA SALES", "ENGE": "ENGEN", "TURN": "TURNSTAR"
+              "STANBIC": "STANCHART", "LUCA": "LUC", "NEWG": "NEWGOLD",
+              "NGPL": "NEWPALLADIUM", "NGPT": "NEWPLATINUM",
+              "CA-SALES": "CA SALES", "ENGE": "ENGEN", "TURN": "TURNSTAR",
+              "RDC": "RDCP"
           }
 
           COMPANY_TO_TICKER = {
@@ -73,9 +75,18 @@ jobs:
               r"\bSECHABA\b": "SECHABA",
               r"\bBIHL\b": "BIHL",
               r"\bLUCARA\b": "LUC",
+              r"\bSTANDARD\s+CHARTERED\b|\bSTANBIC\b|\bSTANCHART\b": "STANCHART",
           }
 
-          def extract_ticker_from_pdf_bytes(pdf_bytes: bytes, fallback_ticker: str = "BSE") -> str:
+          def canonicalize_ticker(sym: str | None) -> str | None:
+              if not sym:
+                  return None
+              clean = re.sub(r"\s+", " ", sym.strip().upper())
+              if not clean or clean == "BSE":
+                  return None
+              return api_to_bse.get(clean, clean)
+
+          def extract_ticker_from_pdf_bytes(pdf_bytes: bytes) -> str | None:
               try:
                   reader = PdfReader(io.BytesIO(pdf_bytes))
                   first_page_text = (reader.pages[0].extract_text() or "") if reader.pages else ""
@@ -83,22 +94,22 @@ jobs:
 
                   for pattern, sym in COMPANY_TO_TICKER.items():
                       if re.search(pattern, header_sample):
-                          return sym
+                          return canonicalize_ticker(sym)
               except Exception:
                   pass
-              return fallback_ticker
+              return None
 
-          def fetch_pdf_ticker(pdf_url: str, fallback_ticker: str = "BSE") -> str:
+          def fetch_pdf_ticker(pdf_url: str) -> str | None:
               if not pdf_url or ".pdf" not in pdf_url.lower():
-                  return fallback_ticker
+                  return None
               try:
                   resp = requests.get(pdf_url, headers={"User-Agent": "Mozilla/5.0"}, timeout=20)
                   resp.raise_for_status()
                   if resp.content:
-                      return extract_ticker_from_pdf_bytes(resp.content, fallback_ticker=fallback_ticker)
+                      return extract_ticker_from_pdf_bytes(resp.content)
               except Exception as err:
                   print(f"PDF lookup skipped for {pdf_url}: {err}")
-              return fallback_ticker
+              return None
 
           # ==========================================
           # 1. SYNC PRICES
@@ -118,20 +129,21 @@ jobs:
               for s in data:
                   if s.get('ticker') and s.get('price') is not None:
                       raw_ticker = s['ticker'].strip().upper()
-                      
-                      # Translate to official BSE ticker if it exists
-                      sym = api_to_bse.get(raw_ticker, raw_ticker)
-                      
+                      sym = canonicalize_ticker(raw_ticker)
+                      if not sym:
+                          continue
+
                       valid_tickers.add(sym)
                       payload.append({
                           "ticker": sym,
-                          "company_name": (s.get('name') or raw_ticker).strip(),
+                          "company_name": (s.get('name') or sym).strip(),
                           "current_price": float(s['price'])
                       })
 
               if payload:
                   r = requests.post(f"{SUPABASE_URL}/rest/v1/bse_tickers?on_conflict=ticker", headers=headers, json=payload, timeout=20)
-                  if not r.ok: print("Supabase Prices error body:", r.text)
+                  if not r.ok:
+                      print("Supabase Prices error body:", r.text)
                   r.raise_for_status()
                   print(f"Supabase Prices Push Status: {r.status_code} ({len(payload)} tickers)")
           except Exception as e:
@@ -147,8 +159,9 @@ jobs:
               )
               if t_resp.ok:
                   for row in t_resp.json():
-                      if row.get("ticker"):
-                          valid_tickers.add(row["ticker"].strip().upper())
+                      sym = canonicalize_ticker(row.get("ticker"))
+                      if sym:
+                          valid_tickers.add(sym)
           except Exception as e:
               print("Warning: could not fetch valid_tickers:", e)
 
@@ -160,14 +173,14 @@ jobs:
           ticker_map = {
               "BBS BANK": "BBS", "BBS": "BBS", "FNBB": "FNBB", "FIRST NATIONAL BANK": "FNBB",
               "ABSA": "ABSA", "BARCLAYS": "ABSA", "BTCL": "BTCL", "BOTSWANA TELECOMMUNICATIONS": "BTCL",
-              "TURNSTAR": "TURNSTAR", "SECHABA": "SECHABA", "SEFALANA": "SEFALANA", "LETSHEGO": "LETSHEGO", 
-              "CHOPPIES": "CHOPPIES", "STANBIC": "STANBIC", "BIHL": "BIHL", "BOTSWANA INSURANCE": "BIHL", 
+              "TURNSTAR": "TURNSTAR", "SECHABA": "SECHABA", "SEFALANA": "SEFALANA", "LETSHEGO": "LETSHEGO",
+              "CHOPPIES": "CHOPPIES", "STANBIC": "STANCHART", "BIHL": "BIHL", "BOTSWANA INSURANCE": "BIHL",
               "NAP": "NAP", "NEW AFRICAN PROPERTIES": "NAP", "RDC": "RDCP", "RDC PROPERTIES": "RDCP",
               "ENGEN": "ENGEN", "MINERGY": "MINERGY", "BOTALA": "BOTALA", "SHUMBA": "SHUMBA",
               "TLOU": "TLOU", "TLOU ENERGY": "TLOU", "CHOBE": "CHOBE", "CHOBE HOLDINGS": "CHOBE",
               "CRESTA": "CRESTA", "G4S": "G4S", "LETLOLE": "LETLOLE", "PRIMETIME": "PRIMETIME",
-              "ACCESS": "ACCESS", "ACCESS BANK": "ACCESS", "SEEDCO": "SEEDCO", "STANCHART": "STANCHART", 
-              "STANDARD CHARTERED": "STANCHART", "OLYMPIA": "OLYMPIA", "LUCARA": "LUC", "INVESTEC": "INVESTEC", 
+              "ACCESS": "ACCESS", "ACCESS BANK": "ACCESS", "SEEDCO": "SEEDCO", "STANCHART": "STANCHART",
+              "STANDARD CHARTERED": "STANCHART", "OLYMPIA": "OLYMPIA", "LUCARA": "LUC", "INVESTEC": "INVESTEC",
               "ANGLO": "ANGLO", "CA SALES": "CA SALES", "GAIA": "GAIA"
           }
 
@@ -234,17 +247,18 @@ jobs:
                   if not pdf_url:
                       continue
 
-                  ticker = "BSE"
+                  matched_ticker = None
                   combined = item['combined_text'].upper()
                   for key, sym in ticker_map.items():
                       if re.search(rf'\b{re.escape(key)}\b', combined):
-                          ticker = sym
+                          matched_ticker = canonicalize_ticker(sym)
                           break
 
-                  if ticker == "BSE":
-                      ticker = fetch_pdf_ticker(pdf_url, fallback_ticker="BSE")
+                  if not matched_ticker:
+                      matched_ticker = fetch_pdf_ticker(pdf_url)
 
-                  safe_ticker = ticker if ticker in valid_tickers else "BSE"
+                  # Keep NULL in Supabase for general/exchange-wide or unresolved disclosures
+                  safe_ticker = matched_ticker if (matched_ticker and matched_ticker in valid_tickers) else None
 
                   deduped[pdf_url] = {
                       "ticker": safe_ticker,
@@ -270,7 +284,7 @@ jobs:
 
                   unique_news.sort(key=lambda x: x['published_at'], reverse=True)
                   for n in unique_news[:5]:
-                      print(f"- {n['published_at'][:10]} | {n['ticker']} | {n['raw_headline']}")
+                      print(f"- {n['published_at'][:10]} | {n['ticker'] or 'BSE'} | {n['raw_headline']}")
               else:
                   print("Warning: No news items found after rendering JS.")
 
