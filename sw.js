@@ -1,4 +1,4 @@
-const CACHE_NAME = 'bse-tracker-v42'; // Bumped from v40 to force cache refresh
+const CACHE_NAME = 'bse-tracker-v43'; // Bumped from v40 to force cache refresh
 const ASSETS_TO_CACHE = [
   './',
   './index.html',
