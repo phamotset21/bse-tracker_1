@@ -60,7 +60,6 @@ const NON_BSE_EXCLUSIONS = new Set([
     "OLYM", "PRIM", "SCIL", "SEFA", "SHU", "STAN"
 ]);
 
-
 function normalizeTicker(sym) {
     const clean = (sym || '').trim().toUpperCase().replace(/\s+/g, ' ');
     return TICKER_ALIASES[clean] || clean;
@@ -658,21 +657,25 @@ window.fetchLiveMarketData = async function(manual = false) {
                         ? Number(t.annual_dividend_yield) / 100
                         : (ref ? ref.divYield : 0);
 
-                    mergedMap.set(sym, {
-                        symbol: sym,
-                        name: t.company_name || (ref ? ref.name : sym),
-                        type: t.board || (ref ? ref.type : "Domestic Equity"),
-                        price: price,
-                        divYield: divYield,
-                        divAmount: divAmount,
-                        divDate: t.div_date || (ref ? ref.divDate : "-"),
-                        exDate: t.ex_dividend_date || t.ex_date || (ref ? ref.exDate : "-"),
-                        recordDate: t.record_date || (ref ? ref.recordDate : "-"),
-                        payDate: t.payment_date || t.pay_date || (ref ? ref.payDate : "-"),
-                        payMonth: (t.pay_month !== null && t.pay_month !== undefined)
-                            ? Number(t.pay_month)
-                            : (ref ? ref.payMonth : -1)
-                    });
+                    // Prefer entry with non-zero price or higher-priority ticker if normalized to same symbol
+                    const existing = mergedMap.get(sym);
+                    if (!existing || (existing.price === 0 && price > 0)) {
+                        mergedMap.set(sym, {
+                            symbol: sym,
+                            name: t.company_name || (ref ? ref.name : sym),
+                            type: t.board || (ref ? ref.type : "Domestic Equity"),
+                            price: price,
+                            divYield: divYield,
+                            divAmount: divAmount,
+                            divDate: t.div_date || (ref ? ref.divDate : "-"),
+                            exDate: t.ex_dividend_date || t.ex_date || (ref ? ref.exDate : "-"),
+                            recordDate: t.record_date || (ref ? ref.recordDate : "-"),
+                            payDate: t.payment_date || t.pay_date || (ref ? ref.payDate : "-"),
+                            payMonth: (t.pay_month !== null && t.pay_month !== undefined)
+                                ? Number(t.pay_month)
+                                : (ref ? ref.payMonth : -1)
+                        });
+                    }
                 });
 
                 // Keep fallback BSE tickers if not yet returned in bse_tickers
@@ -685,7 +688,7 @@ window.fetchLiveMarketData = async function(manual = false) {
                 const nextStocks = Array.from(mergedMap.values()).sort((a, b) => a.symbol.localeCompare(b.symbol));
                 STOCKS.length = 0;
                 STOCKS.push(...nextStocks);
-                syncedTickers = activeTickers.length;
+                syncedTickers = nextStocks.length;
             }
         }
     } catch (error) {
@@ -707,13 +710,17 @@ window.fetchLiveMarketData = async function(manual = false) {
         } else if (news && news.length > 0) {
             const cleaned = news
                 .filter(n => (n.raw_headline || n.title || '').trim().toLowerCase() !== 'skip to main content')
-                .map(n => ({
-                    symbol: normalizeTicker(n.ticker || 'BSE') || 'BSE',
-                    title: n.raw_headline || n.title || 'BSE Market Disclosure',
-                    date: n.published_at ? new Date(n.published_at).toISOString().split('T')[0] : '',
-                    summary: n.ai_summary || n.raw_headline || n.title || "Click to view the official BSE disclosure document.",
-                    link: n.pdf_url || n.link || "#"
-                }));
+                .map(n => {
+                    const rawSym = (n.ticker || '').trim().toUpperCase();
+                    const normSym = rawSym && rawSym !== 'BSE' ? normalizeTicker(rawSym) : 'BSE';
+                    return {
+                        symbol: normSym || 'BSE',
+                        title: n.raw_headline || n.title || 'BSE Market Disclosure',
+                        date: n.published_at ? new Date(n.published_at).toISOString().split('T')[0] : '',
+                        summary: n.ai_summary || n.raw_headline || n.title || "Click to view the official BSE disclosure document.",
+                        link: n.pdf_url || n.link || "#"
+                    };
+                });
 
             if (cleaned.length > 0) {
                 activeNews = cleaned;
@@ -743,10 +750,15 @@ window.fetchLiveMarketData = async function(manual = false) {
 function populateTickerDatalist() {
     const dl = document.getElementById('bse-list');
     if (!dl) return;
-    dl.innerHTML = STOCKS
-        .filter(s => isValidBseTicker(s.symbol))
-        .map(s => `<option value="${s.symbol}">${s.name} (P${Number(s.price).toFixed(2)})</option>`)
-        .join('');
+    const seen = new Set();
+    const options = [];
+    STOCKS.forEach(s => {
+        const sym = normalizeTicker(s.symbol);
+        if (!isValidBseTicker(sym) || seen.has(sym)) return;
+        seen.add(sym);
+        options.push(`<option value="${sym}">${s.name} (P${Number(s.price).toFixed(2)})</option>`);
+    });
+    dl.innerHTML = options.join('');
 }
 
 // --- RENDERING ---
@@ -1025,8 +1037,9 @@ function renderPinnedNews() {
     });
 
     sortedNews.forEach(n => {
-        const displaySym = normalizeTicker(n.symbol) || 'BSE';
-        const isOwned = holdingSymbols.includes(displaySym);
+        const rawSym = (n.symbol || '').trim().toUpperCase();
+        const displaySym = rawSym && rawSym !== 'BSE' ? normalizeTicker(rawSym) : 'BSE';
+        const isOwned = displaySym !== 'BSE' && holdingSymbols.includes(displaySym);
         const item = document.createElement('div');
         item.className = 'news-item';
         item.innerHTML = `
@@ -1047,21 +1060,26 @@ function initMarketPricesGrid() {
     if (!grid) return;
     grid.innerHTML = '';
 
-    STOCKS.filter(s => isValidBseTicker(s.symbol)).forEach(s => {
+    const seen = new Set();
+    STOCKS.forEach(s => {
+        const sym = normalizeTicker(s.symbol);
+        if (!isValidBseTicker(sym) || seen.has(sym)) return;
+        seen.add(sym);
+
         const row = document.createElement('div');
         row.className = 'price-row';
-        row.setAttribute('data-symbol', s.symbol);
+        row.setAttribute('data-symbol', sym);
         row.setAttribute('data-name', s.name);
         row.innerHTML = `
             <div class="price-info">
-                <span>${s.symbol} • ${formatCurrency(s.price)}</span>
+                <span>${sym} • ${formatCurrency(s.price)}</span>
                 <span>${s.name}</span>
             </div>
             <div class="price-actions" style="gap: 8px;">
-                <button class="btn-outline" style="padding: 6px 8px; border-radius: 8px;" onclick="addToWatchlist('${s.symbol}', ${s.price})" title="Add to Watchlist">
+                <button class="btn-outline" style="padding: 6px 8px; border-radius: 8px;" onclick="addToWatchlist('${sym}', ${s.price})" title="Add to Watchlist">
                     <svg viewBox="0 0 24 24" style="width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2;"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>
                 </button>
-                <button class="action-btn-sm" style="background: var(--accent-orange); color: white; border: none; padding: 6px 12px;" onclick="openTradeModal('${s.symbol}', ${s.price})">Buy</button>
+                <button class="action-btn-sm" style="background: var(--accent-orange); color: white; border: none; padding: 6px 12px;" onclick="openTradeModal('${sym}', ${s.price})">Buy</button>
             </div>
         `;
         grid.appendChild(row);
@@ -1481,7 +1499,7 @@ document.addEventListener('DOMContentLoaded', () => {
     checkUserSession();
 
     setInterval(() => {
-        const diff = new Date('2026-11-27T17:00:00') - new Date();
+        const diff = new Date('2026-12-07T17:00:00') - new Date();
         const dEl = document.getElementById('ipo-days'), hEl = document.getElementById('ipo-hours'), mEl = document.getElementById('ipo-mins'), sEl = document.getElementById('ipo-secs');
         if (diff > 0 && dEl) {
             dEl.innerText = String(Math.floor(diff / (1000 * 60 * 60 * 24))).padStart(2, '0');
