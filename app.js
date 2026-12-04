@@ -32,7 +32,7 @@ try {
     Chart.register(ChartDataLabels);
 } catch (e) { console.warn("Chart.js missing"); }
 
-// --- TICKER ALIAS NORMALIZATION ---
+// --- TICKER ALIAS NORMALIZATION & BSE EXCLUSIONS ---
 const TICKER_ALIASES = {
     "TURN": "TURNSTAR",
     "LUCARA": "LUC",
@@ -40,9 +40,24 @@ const TICKER_ALIASES = {
     "STANBIC": "STANCHART"
 };
 
+const NON_BSE_EXCLUSIONS = new Set([
+    "ANG", "BARC", "BDC", "BSB", "ABBL", "SCBB", "PTPH", "SEF", "SECH",
+    "CHOP", "LETS", "CHOB", "ENG", "ACC", "TURN", "CRE",
+    "MIN", "BTE", "OCCL", "ANGL", "INVE"
+]);
+
 function normalizeTicker(sym) {
     const clean = (sym || '').trim().toUpperCase().replace(/\s+/g, ' ');
     return TICKER_ALIASES[clean] || clean;
+}
+
+function isValidBseTicker(sym) {
+    const clean = normalizeTicker(sym);
+    if (!clean) return false;
+    if (NON_BSE_EXCLUSIONS.has(clean)) return false;
+    // Exclude debt/bond codes (e.g., BW007, BBS005) while allowing ETFs
+    if (/^[A-Z]{2,5}\d{2,}$/.test(clean) && !clean.endsWith("-ETF")) return false;
+    return true;
 }
 
 // --- FULL LOCAL FALLBACK & DIVIDEND REFERENCE DATA ---
@@ -89,7 +104,9 @@ const STOCKS = [
     { symbol: "VGE-ETF", name: "VGEPFAM ETF", type: "ETF", price: 32.10, divYield: 0.018, divAmount: 0.5778, divDate: "2025-07-20", exDate: "2026-07-05", recordDate: "2026-07-07", payDate: "2026-07-20", payMonth: 6 }
 ];
 
-const REFERENCE_STOCKS_MAP = new Map(STOCKS.map(s => [normalizeTicker(s.symbol), s]));
+const REFERENCE_STOCKS_MAP = new Map(
+    STOCKS.filter(s => isValidBseTicker(s.symbol)).map(s => [normalizeTicker(s.symbol), s])
+);
 
 let activeNews = [
     { symbol: "STANBIC", title: "Stanbic Bank Botswana Opens Landmark IPO", date: "2026-11-02", summary: "Stanbic Africa Holdings offers 319,362,050 shares (20% of capital). Offer closes Nov 27, 2026; listing Dec 7, 2026.", link: "#" },
@@ -589,7 +606,7 @@ window.fetchLiveMarketData = async function(manual = false) {
     let syncedTickers = 0;
     let syncedNews = 0;
 
-    // 1. Fetch Live Prices from bse_tickers while preserving dividend schedules
+    // 1. Fetch Live Prices from bse_tickers while preserving dividend schedules & auto-adding new listings
     try {
         const { data: tickers, error } = await supabaseClient
             .from('bse_tickers')
@@ -600,14 +617,14 @@ window.fetchLiveMarketData = async function(manual = false) {
             console.error('Supabase price fetch error:', error);
             showSyncStatus(`Price sync error: ${error.message}`, true);
         } else if (tickers && tickers.length > 0) {
-            const activeTickers = tickers.filter(t => t.is_active !== false);
+            const activeTickers = tickers.filter(t => t.is_active !== false && isValidBseTicker(t.ticker));
             if (activeTickers.length > 0) {
-                const currentMap = new Map(STOCKS.map(s => [normalizeTicker(s.symbol), s]));
+                const currentMap = new Map(STOCKS.filter(s => isValidBseTicker(s.symbol)).map(s => [normalizeTicker(s.symbol), s]));
                 const mergedMap = new Map();
 
                 activeTickers.forEach(t => {
                     const sym = normalizeTicker(t.ticker);
-                    if (!sym) return;
+                    if (!isValidBseTicker(sym)) return;
 
                     const ref = REFERENCE_STOCKS_MAP.get(sym) || currentMap.get(sym);
                     const price = (t.current_price !== null && t.current_price !== undefined && !isNaN(Number(t.current_price)))
@@ -643,14 +660,14 @@ window.fetchLiveMarketData = async function(manual = false) {
                     });
                 });
 
-                // Ensure any reference dividend-paying tickers not present in bse_tickers remain available
+                // Keep fallback BSE tickers if not yet returned in bse_tickers
                 REFERENCE_STOCKS_MAP.forEach((refStock, sym) => {
-                    if (!mergedMap.has(sym)) {
+                    if (!mergedMap.has(sym) && isValidBseTicker(sym)) {
                         mergedMap.set(sym, { ...refStock });
                     }
                 });
 
-                const nextStocks = Array.from(mergedMap.values());
+                const nextStocks = Array.from(mergedMap.values()).sort((a, b) => a.symbol.localeCompare(b.symbol));
                 STOCKS.length = 0;
                 STOCKS.push(...nextStocks);
                 syncedTickers = activeTickers.length;
@@ -711,7 +728,10 @@ window.fetchLiveMarketData = async function(manual = false) {
 function populateTickerDatalist() {
     const dl = document.getElementById('bse-list');
     if (!dl) return;
-    dl.innerHTML = STOCKS.map(s => `<option value="${s.symbol}">${s.name} (P${Number(s.price).toFixed(2)})</option>`).join('');
+    dl.innerHTML = STOCKS
+        .filter(s => isValidBseTicker(s.symbol))
+        .map(s => `<option value="${s.symbol}">${s.name} (P${Number(s.price).toFixed(2)})</option>`)
+        .join('');
 }
 
 // --- RENDERING ---
@@ -736,6 +756,34 @@ function getStockMeta(sym) {
             name: normalized
         }
     );
+}
+
+function getBseDividendStatus(exDateStr, payDateStr) {
+    // Current date in Botswana (CAT, UTC+2) as YYYY-MM-DD
+    const catDate = new Date(Date.now() + 2 * 60 * 60 * 1000).toISOString().slice(0, 10);
+
+    if (payDateStr && payDateStr !== '-' && catDate >= payDateStr) {
+        return {
+            statusText: "PAID DIVIDEND",
+            amountPrefix: "PAID",
+            statusColor: "#22c55e",
+            isPaid: true
+        };
+    }
+    if (exDateStr && exDateStr !== '-' && catDate >= exDateStr && (!payDateStr || payDateStr === '-' || catDate < payDateStr)) {
+        return {
+            statusText: "UPCOMING PAYMENT",
+            amountPrefix: "EST",
+            statusColor: "#f59e0b",
+            isPaid: false
+        };
+    }
+    return {
+        statusText: "UPCOMING DIVIDEND",
+        amountPrefix: "EST",
+        statusColor: "var(--accent-orange)",
+        isPaid: false
+    };
 }
 
 window.saveAndRender = function() {
@@ -893,21 +941,24 @@ function updateDividendSection() {
             const payDateObj = new Date(meta.payDate);
             payDateObj.setHours(0, 0, 0, 0);
             const diffDays = Math.ceil((payDateObj - today) / (1000 * 60 * 60 * 24));
-            const isPaid = diffDays < 0;
-            const isSoon = !isPaid && diffDays <= alertWindow;
+            const isSoon = diffDays >= 0 && diffDays <= alertWindow;
+            const status = getBseDividendStatus(meta.exDate, meta.payDate);
 
             if (isSoon) card.classList.add('amber-alert');
+
+            const boxBorder = status.isPaid ? 'rgba(34, 197, 94, 0.45)' : 'var(--accent-orange)';
+            const boxBg = status.isPaid ? 'rgba(34, 197, 94, 0.10)' : 'rgba(255, 87, 34, 0.1)';
 
             card.innerHTML = `
                 <div class="div-header"><div><strong>${displaySym}</strong></div><div class="div-amount">+${formatCurrency(netAnnual)}/yr (Net)</div></div>
                 <div class="div-dates-grid">
                     <div class="div-date-box"><span>Ex-Dividend</span><strong>${meta.exDate}</strong></div>
                     <div class="div-date-box"><span>Payment</span><strong>${meta.payDate}</strong></div>
-                    <div class="div-date-box" style="grid-column: span 2; background: rgba(255, 87, 34, 0.1); border-color: var(--accent-orange); margin-top: 4px;">
-                        <span style="color:var(--accent-orange); font-weight:bold;">Announced Dividend</span>
+                    <div class="div-date-box" style="grid-column: span 2; background: ${boxBg}; border-color: ${boxBorder}; margin-top: 4px;">
+                        <span style="color:${status.statusColor}; font-weight:bold;">${status.statusText}</span>
                         <div style="display:flex; justify-content:space-between; align-items:center; margin-top:2px;">
-                            <strong style="color:var(--accent-orange);">${formatCurrency(meta.divAmount)} / share</strong>
-                            <span style="font-size:0.7rem; background:var(--input-bg); padding:2px 6px; border-radius:4px;">Est: ${formatCurrency(meta.divAmount * h.qty)}</span>
+                            <strong style="color:${status.statusColor};">${formatCurrency(meta.divAmount)} / share</strong>
+                            <span style="font-size:0.7rem; background:var(--input-bg); padding:2px 6px; border-radius:4px;">${status.amountPrefix}: ${formatCurrency(meta.divAmount * h.qty)}</span>
                         </div>
                     </div>
                 </div>
@@ -981,7 +1032,7 @@ function initMarketPricesGrid() {
     if (!grid) return;
     grid.innerHTML = '';
 
-    STOCKS.forEach(s => {
+    STOCKS.filter(s => isValidBseTicker(s.symbol)).forEach(s => {
         const row = document.createElement('div');
         row.className = 'price-row';
         row.setAttribute('data-symbol', s.symbol);
@@ -1014,7 +1065,7 @@ window.addHolding = function() {
     const qty = parseFloat(document.getElementById('asset-qty').value);
     const buyPrice = parseFloat(document.getElementById('asset-buy-price').value) || 0;
     const curPrice = parseFloat(document.getElementById('asset-price').value) || 0;
-    if (!sym || isNaN(qty) || qty <= 0) return alert("Please enter a valid ticker and quantity.");
+    if (!sym || !isValidBseTicker(sym) || isNaN(qty) || qty <= 0) return alert("Please enter a valid BSE ticker and quantity.");
 
     const idx = holdings.findIndex(h => normalizeTicker(h.symbol) === sym);
     if (idx !== -1) {
