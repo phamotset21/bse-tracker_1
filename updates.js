@@ -1,6 +1,12 @@
 // --- BSE TRACKER UPDATES & CHANGE TRACK RECORD ---
 window.BSE_UPDATES_RECORD = [
     {
+        version: "v1.0.7",
+        date: "2026-12-04",
+        summary: "Dynamic dividend status in app.js & BSE ticker cleanup",
+        details: "Moved automatic PAID/UPCOMING dividend status and EST/PAID labels into app.js, filtered non-BSE/duplicate tickers, and removed DOM MutationObserver chart conflicts."
+    },
+    {
         version: "v1.0.6",
         date: "2026-12-01",
         summary: "Unfroze UI by removing MutationObserver & background intervals, kept safe ticker guard",
@@ -47,7 +53,9 @@ window.BSE_UPDATES_RECORD = [
 const EXTRA_TICKER_ALIASES = {
     "TURN": "TURNSTAR",
     "LUCARA": "LUC",
-    "RDC": "RDCP"
+    "RDC": "RDCP",
+    "ANG": "ANGLO",
+    "BARC": "ABSA"
 };
 
 const DIVIDEND_OVERRIDES = {
@@ -237,11 +245,11 @@ const DIVIDEND_OVERRIDES = {
     let activeDetailContext = null;
 
     const TICKER_PROFILES = {
-        "ANG":      { vol: 0.032, stepSize: 0.05,  trend: 0.04  },
+        "ANGLO":    { vol: 0.032, stepSize: 0.05,  trend: 0.04  },
         "AND":      { vol: 0.025, stepSize: 0.25,  trend: 0.02  },
         "ADBF":     { vol: 0.018, stepSize: 0.05,  trend: 0.015 },
         "BIHL":     { vol: 0.016, stepSize: 0.02,  trend: 0.025 },
-        "BARC":     { vol: 0.014, stepSize: 0.01,  trend: 0.02  },
+        "ABSA":     { vol: 0.014, stepSize: 0.01,  trend: 0.02  },
         "FNBB":     { vol: 0.014, stepSize: 0.01,  trend: 0.03  },
         "ACCESS":   { vol: 0.015, stepSize: 0.01,  trend: -0.01 },
         "BBS":      { vol: 0.012, stepSize: 0.01,  trend: -0.015},
@@ -409,7 +417,7 @@ const DIVIDEND_OVERRIDES = {
             return Number(adjusted.toFixed(2));
         });
 
-        const endDate = new Date("2026-12-01T17:00:00");
+        const endDate = new Date();
         const labels = prices.map((_, idx) => {
             const offsetDays = (n - 1 - idx) * cfg.daysStep;
             const d = new Date(endDate.getTime() - offsetDays * 86400000);
@@ -685,45 +693,35 @@ const DIVIDEND_OVERRIDES = {
 
     const COMPANY_KEYWORD_TICKERS = [
         { pattern: /\b(SEROWE\s+CBM|PITSE\s+PILOT|LESEDI|MMEI|TLOU\s+ENERGY|TLOU)\b/i, ticker: "TLOU" },
-        { pattern: /\b(ANGLO\s+AMERICAN|STEELMAKING\s+COAL|DE\s+BEERS)\b/i, ticker: "ANG" },
+        { pattern: /\b(ANGLO\s+AMERICAN|STEELMAKING\s+COAL|DE\s+BEERS)\b/i, ticker: "ANGLO" },
         { pattern: /\b(INVESTEC\s+PLC|INVESTEC\s+LIMITED|INVESTEC\s+BANK|INVESTEC)\b/i, ticker: "INVESTEC" },
         { pattern: /\b(FIRST\s+NATIONAL\s+BANK\s+OF\s+BOTSWANA|FNB\s+BOTSWANA|FNBB)\b/i, ticker: "FNBB" },
-        { pattern: /\b(ACCESS\s+BANK(\s+BOTSWANA)?)\b/i, ticker: "ACCESS" },
+        { pattern: /\b(ACCESS\s+BANK\s+BOTSWANA\s+LIMITED|ACCESS\s+BANK\s+BOTSWANA|ACCESS\s+BANK|ACCESS)\b/i, ticker: "ACCESS" },
         { pattern: /\b(SEED\s+CO|SEEDCO)\b/i, ticker: "SEEDCO" },
-        { pattern: /\b(TURNSTAR\s+HOLDINGS|TURNSTAR)\b/i, ticker: "TURNSTAR" },
-        { pattern: /\b(LETSHEGO\s+HOLDINGS|LETSHEGO)\b/i, ticker: "LETSHEGO" },
+        { pattern: /\b(TURNSTAR\s+HOLDINGS\s+LIMITED|TURNSTAR\s+HOLDINGS|TURNSTAR)\b/i, ticker: "TURNSTAR" },
+        { pattern: /\b(LETSHEGO\s+AFRICA\s+HOLDINGS\s+LIMITED|LETSHEGO\s+HOLDINGS\s+LIMITED|LETSHEGO\s+HOLDINGS|LETSHEGO)\b/i, ticker: "LETSHEGO" },
         { pattern: /\b(BOTSWANA\s+TELECOMMUNICATIONS|BTCL)\b/i, ticker: "BTCL" },
-        { pattern: /\b(ABSA\s+BANK\s+OF\s+BOTSWANA|ABSA|BARCLAYS)\b/i, ticker: "BARC" },
-        { pattern: /\b(STANDARD\s+CHARTERED|STANCHART)\b/i, ticker: "STANCHART" },
+        { pattern: /\b(ABSA\s+BANK\s+OF\s+BOTSWANA|ABSA|BARCLAYS)\b/i, ticker: "ABSA" },
+        { pattern: /\b(STANDARD\s+CHARTERED\s+BANK\s+BOTSWANA\s+LIMITED|STANDARD\s+CHARTERED|STANCHART|SCBB)\b/i, ticker: "STANCHART" },
         { pattern: /\b(STANBIC\s+BANK\s+BOTSWANA|STANBIC)\b/i, ticker: "STANBIC" },
         { pattern: /\b(LUCARA\s+DIAMOND|LUCARA)\b/i, ticker: "LUC" },
         { pattern: /\b(SECHABA\s+BREWERY|SECHABA)\b/i, ticker: "SECHABA" },
         { pattern: /\b(SEFALANA\s+HOLDING|SEFALANA)\b/i, ticker: "SEFALANA" },
-        { pattern: /\b(CHOBE\s+HOLDINGS|CHOBE)\b/i, ticker: "CHOBE" },
+        { pattern: /\b(CHOBE\s+HOLDINGS\s+LIMITED|CHOBE\s+HOLDINGS|CHOBE)\b/i, ticker: "CHOBE" },
         { pattern: /\b(BOTSWANA\s+INSURANCE\s+HOLDINGS|BIHL)\b/i, ticker: "BIHL" },
-        { pattern: /\b(PRIME\s+TIME|PRIMETIME)\b/i, ticker: "PRIMETIME" },
+        { pattern: /\b(PRIMETIME\s+PROPERTY\s+HOLDINGS\s+LIMITED|PRIMETIME\s+PROPERTY|PRIMETIME)\b/i, ticker: "PRIMETIME" },
         { pattern: /\b(RDCP|RDC\s+PROPERTIES)\b/i, ticker: "RDCP" },
-        { pattern: /\b(ENGEN\s+BOTSWANA|ENGEN)\b/i, ticker: "ENGEN" },
-        { pattern: /\b(CA\s+SALES|CASALES)\b/i, ticker: "CASALES" },
-        { pattern: /\b(MINERGY)\b/i, ticker: "MINERGY" },
+        { pattern: /\b(ENGEN\s+BOTSWANA\s+LIMITED|ENGEN\s+BOTSWANA|ENGEN)\b/i, ticker: "ENGEN" },
+        { pattern: /\b(CA\s+SALES|CASALES)\b/i, ticker: "CA SALES" },
+        { pattern: /\b(MINERGY\s+LIMITED|MINERGY)\b/i, ticker: "MINERGY" },
         { pattern: /\b(SHUMBA\s+COAL|SHUMBA)\b/i, ticker: "SHUMBA" },
         { pattern: /\b(CRESTA\s+MARAKANELO|CRESTA)\b/i, ticker: "CRESTA" },
         { pattern: /\b(G4S\s+BOTSWANA|G4S)\b/i, ticker: "G4S" },
         { pattern: /\b(OLYMPIA\s+CAPITAL|OLYMPIA)\b/i, ticker: "OLYMPIA" },
         { pattern: /\b(NEW\s+AFRICAN\s+PROPERTIES|NAP)\b/i, ticker: "NAP" },
         { pattern: /\b(BBS\s+BANK\s+LIMITED|BBS\s+BANK|BBS)\b/i, ticker: "BBS" },
-        { pattern: /\b(CHOBE\s+HOLDINGS\s+LIMITED|CHOBE\s+HOLDINGS|CHOBE)\b/i, ticker: "CHOBE" },
-{ pattern: /\b(LETSHEGO\s+AFRICA\s+HOLDINGS\s+LIMITED|LETSHEGO\s+HOLDINGS\s+LIMITED|LETSHEGO)\b/i, ticker: "LETSHEGO" },
-{ pattern: /\b(PRIMETIME\s+PROPERTY\s+HOLDINGS\s+LIMITED|PRIMETIME\s+PROPERTY|PRIMETIME)\b/i, ticker: "PRIMETIME" },
-{ pattern: /\b(ENGEN\s+BOTSWANA\s+LIMITED|ENGEN\s+BOTSWANA|ENGEN)\b/i, ticker: "ENGEN" },
-{ pattern: /\b(MINERGY\s+LIMITED|MINERGY)\b/i, ticker: "MINERGY" },
-{ pattern: /\b(ACCESS\s+BANK\s+BOTSWANA\s+LIMITED|ACCESS\s+BANK\s+BOTSWANA|ACCESS\s+BANK|ACCESS)\b/i, ticker: "ACCESS" },
-{ pattern: /\b(BOTSWANA\s+SAVINGS\s+BANK|BSB)\b/i, ticker: "BSB" },
-{ pattern: /\b(STANDARD\s+CHARTERED\s+BANK\s+BOTSWANA\s+LIMITED|STANDARD\s+CHARTERED|STANCHART|SCBB)\b/i, ticker: "STANCHART" },
-{ pattern: /\b(INVESTEC\s+LIMITED|INVESTEC\s+PLC|INVESTEC)\b/i, ticker: "INVESTEC" },
-{ pattern: /\b(BOTSWANA\s+DEVELOPMENT\s+CORPORATION\s+LIMITED|BOTSWANA\s+DEVELOPMENT\s+CORPORATION|BDC)\b/i, ticker: "BDC" },
-
-
+        { pattern: /\b(BOTSWANA\s+SAVINGS\s+BANK|BSB)\b/i, ticker: "BSB" },
+        { pattern: /\b(BOTSWANA\s+DEVELOPMENT\s+CORPORATION\s+LIMITED|BOTSWANA\s+DEVELOPMENT\s+CORPORATION|BDC)\b/i, ticker: "BDC" }
     ];
 
     function cleanSym(raw) {
@@ -820,11 +818,13 @@ const DIVIDEND_OVERRIDES = {
         }
     });
 })();
+
 window.shareBseTrackerApp = async function() {
+    const shareUrl = "https://phamotset21.github.io/bse-tracker_1/?v=4";
     const shareData = {
         title: "BSE Tracker — Botswana Stock Exchange",
         text: "Track live BSE stock prices, dividends, and X-News disclosures:",
-        url: window.location.origin + window.location.pathname
+        url: shareUrl
     };
 
     if (navigator.share) {
@@ -843,83 +843,3 @@ window.shareBseTrackerApp = async function() {
         prompt("Copy and share this link:", shareData.url);
     }
 };
-// =========================================================
-// 1. BSE TICKER EXCLUSIONS
-// =========================================================
-const NON_BSE_EXCLUSIONS = new Set([
-    "BDC", "BSB", "ABBL", "SCBB", "PTPH", "SEF", "SECH",
-    "CHOP", "LETS", "CHOB", "ENG", "ACC", "TURN", "CRE",
-    "MIN", "BTE", "OCCL", "ANGL", "INVE"
-]);
-
-// =========================================================
-// 2. AUTOMATIC DIVIDEND STATUS (UPCOMING vs. PAID)
-// =========================================================
-function getAutoDividendStatus(exDateStr, payDateStr) {
-    const botswanaNow = new Date(Date.now() + 2 * 60 * 60 * 1000);
-    const today = botswanaNow.toISOString().slice(0, 10);
-
-    if (payDateStr && today >= payDateStr) {
-        return { label: "PAID DIVIDEND", isPaid: true };
-    }
-    if (exDateStr && today >= exDateStr && (!payDateStr || today < payDateStr)) {
-        return { label: "UPCOMING PAYMENT", isPaid: false };
-    }
-    return { label: "UPCOMING DIVIDEND", isPaid: false };
-}
-
-function patchDividendsAndMarkets() {
-    // 1) Find every element on the page whose exact text is "ANNOUNCED DIVIDEND"
-    document.querySelectorAll("div, span, small, p, strong, label").forEach(el => {
-        if (el.children.length > 0) return;
-        const txt = el.textContent.trim();
-        if (!/^ANNOUNCED DIVIDEND$/i.test(txt)) return;
-
-        // Walk up to the parent dividend card containing PAYMENT / EX-DIVIDEND dates
-        let card = el.parentElement;
-        while (card && card !== document.body && !/PAYMENT\s+\d{4}-\d{2}-\d{2}/i.test(card.innerText || "")) {
-            card = card.parentElement;
-        }
-        if (!card || card === document.body) return;
-
-        const cardText = card.innerText || "";
-        const payMatch = cardText.match(/PAYMENT\s+(\d{4}-\d{2}-\d{2})/i);
-        const exMatch = cardText.match(/EX-DIVIDEND\s+(\d{4}-\d{2}-\d{2})/i);
-        const status = getAutoDividendStatus(exMatch ? exMatch[1] : null, payMatch ? payMatch[1] : null);
-
-        el.textContent = status.label;
-        el.style.color = status.isPaid ? "#22c55e" : "#f97316";
-
-        // Swap "EST:" to "PAID:" on cards whose payment date has passed
-        if (status.isPaid) {
-            card.querySelectorAll("div, span, small, p, strong").forEach(sub => {
-                if (sub.children.length === 0 && /^EST:\s*/i.test(sub.textContent.trim())) {
-                    sub.textContent = sub.textContent.replace(/^EST:/i, "PAID:");
-                }
-            });
-        }
-    });
-
-    // 2) Hide non-BSE / duplicate ticker rows in Markets
-    document.querySelectorAll("[data-symbol]").forEach(el => {
-        const sym = (el.getAttribute("data-symbol") || "").trim().toUpperCase();
-        if (NON_BSE_EXCLUSIONS.has(sym)) el.style.display = "none";
-    });
-}
-
-// Re-apply automatically whenever tabs switch or Supabase data renders
-let patchScheduled = false;
-const uiObserver = new MutationObserver(() => {
-    if (patchScheduled) return;
-    patchScheduled = true;
-    requestAnimationFrame(() => {
-        patchDividendsAndMarkets();
-        patchScheduled = false;
-    });
-});
-
-window.addEventListener("DOMContentLoaded", () => {
-    patchDividendsAndMarkets();
-    uiObserver.observe(document.body, { childList: true, subtree: true });
-});
-
