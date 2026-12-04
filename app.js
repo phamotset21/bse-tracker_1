@@ -32,19 +32,34 @@ try {
     Chart.register(ChartDataLabels);
 } catch (e) { console.warn("Chart.js missing"); }
 
-// --- TICKER ALIAS NORMALIZATION & BSE EXCLUSIONS ---
 const TICKER_ALIASES = {
     "TURN": "TURNSTAR",
     "LUCARA": "LUC",
+    "LUCA": "LUC",
     "RDC": "RDCP",
-    "STANBIC": "STANCHART"
+    "STANBIC": "STANCHART",
+    "STAN": "STANCHART",
+    "BOTA": "BOTALA",
+    "ENGE": "ENGEN",
+    "INV": "INVESTEC",
+    "NEWG": "NEWGOLD",
+    "NGPL": "NEWPLATINUM",
+    "NGPT": "NEWPALLADIUM",
+    "OLYM": "OLYMPIA",
+    "PRIM": "PRIMETIME",
+    "SCIL": "SEEDCO",
+    "SEFA": "SEFALANA",
+    "SHU": "SHUMBA"
 };
 
 const NON_BSE_EXCLUSIONS = new Set([
     "ANG", "BARC", "BDC", "BSB", "ABBL", "SCBB", "PTPH", "SEF", "SECH",
     "CHOP", "LETS", "CHOB", "ENG", "ACC", "TURN", "CRE",
-    "MIN", "BTE", "OCCL", "ANGL", "INVE"
+    "MIN", "BTE", "OCCL", "ANGL", "INVE",
+    "BSE", "BOTA", "ENGE", "INV", "LUCA", "NEWG", "NGPL", "NGPT",
+    "OLYM", "PRIM", "SCIL", "SEFA", "SHU", "STAN"
 ]);
+
 
 function normalizeTicker(sym) {
     const clean = (sym || '').trim().toUpperCase().replace(/\s+/g, ' ');
