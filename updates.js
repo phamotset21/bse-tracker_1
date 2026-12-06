@@ -843,3 +843,386 @@ window.shareBseTrackerApp = async function() {
         prompt("Copy and share this link:", shareData.url);
     }
 };
+(function () {
+    const SELL_BTN_CLASS = 'bse-sell-btn';
+    let currentSellSymbol = '';
+    let currentSellPrice = 0;
+    let sellMode = 'shares';
+
+    function safeNormalize(sym) {
+        if (typeof window.normalizeTicker === 'function') {
+            return window.normalizeTicker(sym);
+        }
+        return (sym || '').trim().toUpperCase().replace(/\s+/g, ' ');
+    }
+
+    function safeFormatMoney(val) {
+        if (typeof window.formatCurrency === 'function') {
+            return window.formatCurrency(val);
+        }
+        return 'P' + Number(val || 0).toLocaleString('en-US', {
+            minimumFractionDigits: 2,
+            maximumFractionDigits: 2
+        });
+    }
+
+    function getOwnedShares(sym) {
+        const norm = safeNormalize(sym);
+        const list = Array.isArray(window.holdings) ? window.holdings : [];
+        return list
+            .filter(h => safeNormalize(h.symbol) === norm && Number(h.qty) > 0)
+            .reduce((sum, h) => sum + Number(h.qty), 0);
+    }
+
+    function ensureSellModal() {
+        if (document.getElementById('bse-sell-modal')) return;
+
+        const modal = document.createElement('div');
+        modal.id = 'bse-sell-modal';
+        modal.style.cssText = `
+            display: none; position: fixed; inset: 0; z-index: 10000;
+            background: rgba(0, 0, 0, 0.72); backdrop-filter: blur(6px);
+            align-items: center; justify-content: center; padding: 16px;
+        `;
+
+        modal.innerHTML = `
+            <div style="
+                width: 100%; max-width: 420px; border-radius: 16px; padding: 18px;
+                background: var(--bg-surface, #111827); color: var(--text-main, #f9fafb);
+                border: 1px solid var(--card-border, rgba(255,255,255,0.12));
+                box-shadow: 0 18px 40px rgba(0,0,0,0.55);
+            ">
+                <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:12px;">
+                    <div>
+                        <div style="font-size:1.05rem; font-weight:700;">Sell <span id="bse-sell-symbol"></span></div>
+                        <div style="font-size:0.8rem; color:var(--text-muted, #94a3b8);">
+                            Market Price: <strong id="bse-sell-price"></strong> • Owned: <strong id="bse-sell-owned">0</strong> shares
+                        </div>
+                    </div>
+                    <button id="bse-sell-close" type="button" style="
+                        background:transparent; border:none; color:var(--text-muted, #94a3b8);
+                        font-size:1.2rem; cursor:pointer; padding:4px 8px;
+                    ">✕</button>
+                </div>
+
+                <div style="display:grid; grid-template-columns:1fr 1fr; gap:8px; margin-bottom:12px;">
+                    <button id="bse-sell-mode-shares" type="button" style="
+                        padding:8px; border-radius:8px; border:1px solid var(--card-border, rgba(255,255,255,0.15));
+                        background:var(--input-bg, #1e293b); color:var(--text-main, #fff); font-weight:600; cursor:pointer;
+                    ">By Shares</button>
+                    <button id="bse-sell-mode-amount" type="button" style="
+                        padding:8px; border-radius:8px; border:1px solid var(--card-border, rgba(255,255,255,0.15));
+                        background:transparent; color:var(--text-muted, #94a3b8); font-weight:600; cursor:pointer;
+                    ">By Value (Pula)</button>
+                </div>
+
+                <label id="bse-sell-input-label" for="bse-sell-input" style="display:block; font-size:0.8rem; margin-bottom:6px; color:var(--text-muted, #94a3b8);">
+                    Quantity to Sell (Shares)
+                </label>
+                <div style="display:flex; gap:8px; margin-bottom:12px;">
+                    <input id="bse-sell-input" type="number" min="0" step="any" placeholder="e.g., 50" style="
+                        flex:1; padding:10px 12px; border-radius:10px;
+                        border:1px solid var(--card-border, rgba(255,255,255,0.15));
+                        background:var(--input-bg, #1e293b); color:var(--text-main, #fff); font-size:0.95rem;
+                    "/>
+                    <button id="bse-sell-max-btn" type="button" style="
+                        padding:0 12px; border-radius:10px; border:1px solid var(--card-border, rgba(255,255,255,0.15));
+                        background:rgba(239,68,68,0.15); color:#f87171; font-weight:700; font-size:0.78rem; cursor:pointer;
+                    ">MAX</button>
+                </div>
+
+                <div style="
+                    padding:12px; border-radius:10px; margin-bottom:12px; font-size:0.82rem;
+                    background:var(--input-bg, #1e293b); border:1px solid var(--card-border, rgba(255,255,255,0.1));
+                ">
+                    <div style="display:flex; justify-content:space-between; margin-bottom:4px;">
+                        <span>Gross Proceeds:</span>
+                        <strong id="bse-sell-gross">P0.00</strong>
+                    </div>
+                    <div style="display:flex; justify-content:space-between; margin-bottom:4px; color:var(--text-muted, #94a3b8);">
+                        <span>Est. Fees & Levies (1.375%):</span>
+                        <span id="bse-sell-fees">-P0.00</span>
+                    </div>
+                    <div style="display:flex; justify-content:space-between; border-top:1px solid rgba(255,255,255,0.08); padding-top:6px; margin-top:6px;">
+                        <span>Est. Net Proceeds:</span>
+                        <strong id="bse-sell-net" style="color:#4ade80;">P0.00</strong>
+                    </div>
+                </div>
+
+                <div style="display:grid; grid-template-columns:1fr 1fr; gap:8px; margin-bottom:10px;">
+                    <input id="bse-sell-name" type="text" placeholder="Client Name" style="
+                        padding:9px 10px; border-radius:8px; border:1px solid var(--card-border, rgba(255,255,255,0.15));
+                        background:var(--input-bg, #1e293b); color:var(--text-main, #fff); font-size:0.82rem;
+                    "/>
+                    <input id="bse-sell-ref" type="text" placeholder="CSD / Client Ref" style="
+                        padding:9px 10px; border-radius:8px; border:1px solid var(--card-border, rgba(255,255,255,0.15));
+                        background:var(--input-bg, #1e293b); color:var(--text-main, #fff); font-size:0.82rem;
+                    "/>
+                </div>
+
+                <div style="display:grid; grid-template-columns:1fr 1fr; gap:8px; margin-bottom:14px;">
+                    <input id="bse-sell-phone" type="text" placeholder="Phone Number" style="
+                        padding:9px 10px; border-radius:8px; border:1px solid var(--card-border, rgba(255,255,255,0.15));
+                        background:var(--input-bg, #1e293b); color:var(--text-main, #fff); font-size:0.82rem;
+                    "/>
+                    <select id="bse-sell-broker" style="
+                        padding:9px 10px; border-radius:8px; border:1px solid var(--card-border, rgba(255,255,255,0.15));
+                        background:var(--input-bg, #1e293b); color:var(--text-main, #fff); font-size:0.82rem;
+                    ">
+                        <option value="imara">Imara Capital</option>
+                        <option value="motswedi">Motswedi Securities</option>
+                    </select>
+                </div>
+
+                <div style="display:flex; gap:8px;">
+                    <button id="bse-sell-record-btn" type="button" style="
+                        flex:1; padding:10px; border-radius:10px; border:1px solid rgba(255,255,255,0.18);
+                        background:rgba(255,255,255,0.08); color:var(--text-main, #fff); font-weight:600; font-size:0.82rem; cursor:pointer;
+                    ">Update Holdings</button>
+                    <button id="bse-sell-email-btn" type="button" style="
+                        flex:1; padding:10px; border-radius:10px; border:none;
+                        background:#ef4444; color:#fff; font-weight:700; font-size:0.82rem; cursor:pointer;
+                    ">Generate Sell Order ↗</button>
+                </div>
+            </div>
+        `;
+
+        document.body.appendChild(modal);
+
+        document.getElementById('bse-sell-close').addEventListener('click', closeSellModal);
+        modal.addEventListener('click', (e) => {
+            if (e.target === modal) closeSellModal();
+        });
+
+        document.getElementById('bse-sell-mode-shares').addEventListener('click', () => setSellMode('shares'));
+        document.getElementById('bse-sell-mode-amount').addEventListener('click', () => setSellMode('amount'));
+        document.getElementById('bse-sell-input').addEventListener('input', calculateSellEstimate);
+
+        document.getElementById('bse-sell-max-btn').addEventListener('click', () => {
+            const owned = getOwnedShares(currentSellSymbol);
+            setSellMode('shares');
+            document.getElementById('bse-sell-input').value = owned > 0 ? String(owned) : '';
+            calculateSellEstimate();
+        });
+
+        document.getElementById('bse-sell-record-btn').addEventListener('click', () => {
+            const shares = getComputedSellShares();
+            if (!shares || shares <= 0) {
+                return alert('Please enter a valid share quantity or Pula value to sell.');
+            }
+            applySellToHoldings(currentSellSymbol, shares);
+            closeSellModal();
+        });
+
+        document.getElementById('bse-sell-email-btn').addEventListener('click', generateSellEmail);
+    }
+
+    function setSellMode(mode) {
+        sellMode = mode;
+        const label = document.getElementById('bse-sell-input-label');
+        const input = document.getElementById('bse-sell-input');
+        const btnShares = document.getElementById('bse-sell-mode-shares');
+        const btnAmount = document.getElementById('bse-sell-mode-amount');
+
+        if (mode === 'shares') {
+            label.innerText = 'Quantity to Sell (Shares)';
+            input.placeholder = 'e.g., 50';
+            btnShares.style.background = 'var(--input-bg, #1e293b)';
+            btnShares.style.color = 'var(--text-main, #fff)';
+            btnAmount.style.background = 'transparent';
+            btnAmount.style.color = 'var(--text-muted, #94a3b8)';
+        } else {
+            label.innerText = 'Target Sale Value (Pula)';
+            input.placeholder = 'e.g., 2500';
+            btnAmount.style.background = 'var(--input-bg, #1e293b)';
+            btnAmount.style.color = 'var(--text-main, #fff)';
+            btnShares.style.background = 'transparent';
+            btnShares.style.color = 'var(--text-muted, #94a3b8)';
+        }
+        calculateSellEstimate();
+    }
+
+    function getComputedSellShares() {
+        const raw = parseFloat(document.getElementById('bse-sell-input').value) || 0;
+        if (raw <= 0 || currentSellPrice <= 0) return 0;
+        if (sellMode === 'shares') return raw;
+        return Math.floor(raw / currentSellPrice);
+    }
+
+    function calculateSellEstimate() {
+        const shares = getComputedSellShares();
+        const gross = shares * currentSellPrice;
+        const fees = gross * 0.01375;
+        const net = Math.max(0, gross - fees);
+
+        document.getElementById('bse-sell-gross').innerText = safeFormatMoney(gross);
+        document.getElementById('bse-sell-fees').innerText = '-' + safeFormatMoney(fees);
+        document.getElementById('bse-sell-net').innerText = safeFormatMoney(net);
+    }
+
+    function applySellToHoldings(sym, sellQty) {
+        const norm = safeNormalize(sym);
+        if (!Array.isArray(window.holdings)) return;
+
+        let remainingToSell = sellQty;
+        for (let i = window.holdings.length - 1; i >= 0 && remainingToSell > 0; i--) {
+            if (safeNormalize(window.holdings[i].symbol) === norm) {
+                const currentQty = Number(window.holdings[i].qty) || 0;
+                if (currentQty <= remainingToSell) {
+                    remainingToSell -= currentQty;
+                    window.holdings.splice(i, 1);
+                } else {
+                    window.holdings[i].qty = currentQty - remainingToSell;
+                    remainingToSell = 0;
+                }
+            }
+        }
+
+        if (typeof window.saveAndRender === 'function') {
+            window.saveAndRender();
+        }
+    }
+
+    function generateSellEmail() {
+        const shares = getComputedSellShares();
+        const name = (document.getElementById('bse-sell-name').value || '').trim();
+        const ref = (document.getElementById('bse-sell-ref').value || '').trim();
+        const phone = (document.getElementById('bse-sell-phone').value || '').trim();
+        const brokerKey = document.getElementById('bse-sell-broker').value;
+
+        if (!shares || shares <= 0) {
+            return alert('Please enter a valid share quantity or Pula value to sell.');
+        }
+        if (!name || !ref || !phone) {
+            return alert('Please fill in your name, CSD/Client Reference, and phone number.');
+        }
+
+        localStorage.setItem('trade_name', name);
+        localStorage.setItem('trade_ref', ref);
+        localStorage.setItem('trade_phone', phone);
+
+        const brokerEmail = brokerKey === 'imara' ? 'icssales@imara.com' : 'motswedi@motswedi.co.bw';
+        const gross = shares * currentSellPrice;
+        const net = Math.max(0, gross * (1 - 0.01375));
+        const subject = `Request to Sell Shares – ${name} (${ref})`;
+
+        const body =
+            `Good day Dealing Desk,\n\n` +
+            `Please Sell ${shares} ${currentSellSymbol} shares at best available market price.\n\n` +
+            `Quantity: ${shares} shares\n` +
+            `Indicative Price: P${Number(currentSellPrice).toFixed(2)}\n` +
+            `Estimated Gross Value: P${gross.toFixed(2)}\n` +
+            `Estimated Net Proceeds: P${net.toFixed(2)}\n\n` +
+            `Client Name: ${name}\n` +
+            `CSD / Client Ref: ${ref}\n` +
+            `Contact: ${phone}\n\n` +
+            `Signature:\n[Insert Signature]`;
+
+        window.location.href = `mailto:${brokerEmail}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`;
+        closeSellModal();
+    }
+
+    window.openSellModal = function (symbol, price) {
+        ensureSellModal();
+        currentSellSymbol = safeNormalize(symbol);
+        currentSellPrice = Number(price) || 0;
+        const owned = getOwnedShares(currentSellSymbol);
+
+        document.getElementById('bse-sell-symbol').innerText = currentSellSymbol;
+        document.getElementById('bse-sell-price').innerText = safeFormatMoney(currentSellPrice);
+        document.getElementById('bse-sell-owned').innerText = String(owned);
+        document.getElementById('bse-sell-input').value = owned > 0 ? String(owned) : '';
+
+        document.getElementById('bse-sell-name').value = localStorage.getItem('trade_name') || '';
+        document.getElementById('bse-sell-ref').value = localStorage.getItem('trade_ref') || '';
+        document.getElementById('bse-sell-phone').value = localStorage.getItem('trade_phone') || '';
+
+        setSellMode('shares');
+        calculateSellEstimate();
+        document.getElementById('bse-sell-modal').style.display = 'flex';
+    };
+
+    window.closeSellModal = function () {
+        const modal = document.getElementById('bse-sell-modal');
+        if (modal) modal.style.display = 'none';
+    };
+
+    function injectSellButtons() {
+        const grid = document.getElementById('market-prices-grid');
+        if (!grid) return;
+
+        grid.querySelectorAll('.price-row').forEach((row) => {
+            const actions = row.querySelector('.price-actions');
+            if (!actions || actions.querySelector(`.${SELL_BTN_CLASS}`)) return;
+
+            const symbol = safeNormalize(row.getAttribute('data-symbol'));
+            const buyBtn = actions.querySelector('button[onclick*="openTradeModal"]');
+            let price = 0;
+
+            if (buyBtn) {
+                const match = (buyBtn.getAttribute('onclick') || '').match(/openTradeModal\([^,]+,\s*([0-9.]+)\)/);
+                if (match) price = parseFloat(match[1]);
+            }
+            if (!price && typeof window.getStockMeta === 'function') {
+                price = Number(window.getStockMeta(symbol).price) || 0;
+            }
+
+            const sellBtn = document.createElement('button');
+            sellBtn.type = 'button';
+            sellBtn.className = `action-btn-sm ${SELL_BTN_CLASS}`;
+            sellBtn.innerText = 'Sell';
+            sellBtn.style.cssText =
+                'background: rgba(239, 68, 68, 0.16); color: #f87171; border: 1px solid rgba(239, 68, 68, 0.45); padding: 6px 10px; border-radius: 8px; font-weight: 600; cursor: pointer;';
+            sellBtn.addEventListener('click', (e) => {
+                e.stopPropagation();
+                window.openSellModal(symbol, price);
+            });
+
+            if (buyBtn) {
+                actions.insertBefore(sellBtn, buyBtn);
+            } else {
+                actions.appendChild(sellBtn);
+            }
+        });
+    }
+
+    function hookMarketGridRenderers() {
+        if (typeof window.initMarketPricesGrid === 'function' && !window.initMarketPricesGrid._sellPatched) {
+            const origInit = window.initMarketPricesGrid;
+            window.initMarketPricesGrid = function (...args) {
+                const res = origInit.apply(this, args);
+                injectSellButtons();
+                return res;
+            };
+            window.initMarketPricesGrid._sellPatched = true;
+        }
+
+        if (typeof window.saveAndRender === 'function' && !window.saveAndRender._sellPatched) {
+            const origSave = window.saveAndRender;
+            window.saveAndRender = function (...args) {
+                const res = origSave.apply(this, args);
+                injectSellButtons();
+                return res;
+            };
+            window.saveAndRender._sellPatched = true;
+        }
+    }
+
+    function startSellButtonObserver() {
+        hookMarketGridRenderers();
+        injectSellButtons();
+
+        const grid = document.getElementById('market-prices-grid');
+        if (grid && !grid._sellObserverAttached) {
+            const observer = new MutationObserver(() => injectSellButtons());
+            observer.observe(grid, { childList: true, subtree: true });
+            grid._sellObserverAttached = true;
+        }
+    }
+
+    if (document.readyState === 'loading') {
+        document.addEventListener('DOMContentLoaded', startSellButtonObserver);
+    } else {
+        startSellButtonObserver();
+    }
+})();
