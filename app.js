@@ -161,11 +161,20 @@ let currentChartSymbol = "";
 let currentChartPrice = 0;
 let currentChartPeriod = "1M";
 
-// Trade State
+// Sparkline & Simulated History State
+const marketSparklineCharts = new Map();
+let simHistoryChartInstance = null;
+let activeSimContext = null;
+
+// Trade & Sell State
 let currentTradeSymbol = "";
 let currentTradePrice = 0;
 let tradeMode = 'shares';
 let uploadedProofName = "";
+
+let currentSellSymbol = "";
+let currentSellPrice = 0;
+let sellMode = 'shares';
 
 // --- VISIBLE SYNC BANNER ---
 function showSyncStatus(msg, isError = false) {
@@ -501,6 +510,9 @@ window.switchTab = function(tabId, btn) {
     const targetBtn = btn || document.getElementById(`nav-btn-${tabId}`);
     if (targetBtn) targetBtn.classList.add('active');
     window.scrollTo({ top: 0, behavior: 'smooth' });
+    if (tabId === 'markets') {
+        setTimeout(renderMarketSymbolSparklines, 60);
+    }
 };
 
 window.setTheme = function(mode) {
@@ -657,7 +669,6 @@ window.fetchLiveMarketData = async function(manual = false) {
                         ? Number(t.annual_dividend_yield) / 100
                         : (ref ? ref.divYield : 0);
 
-                    // Prefer entry with non-zero price or higher-priority ticker if normalized to same symbol
                     const existing = mergedMap.get(sym);
                     if (!existing || (existing.price === 0 && price > 0)) {
                         mergedMap.set(sym, {
@@ -678,7 +689,6 @@ window.fetchLiveMarketData = async function(manual = false) {
                     }
                 });
 
-                // Keep fallback BSE tickers if not yet returned in bse_tickers
                 REFERENCE_STOCKS_MAP.forEach((refStock, sym) => {
                     if (!mergedMap.has(sym) && isValidBseTicker(sym)) {
                         mergedMap.set(sym, { ...refStock });
@@ -812,6 +822,575 @@ function getBseDividendStatus(exDateStr, payDateStr) {
         isPaid: false
     };
 }
+
+// --- MINI SPARKLINE & SIMULATED PRICE HISTORY ENGINE ---
+const SIM_TICKER_PROFILES = {
+    "ANGLO":    { vol: 0.032, stepSize: 0.05,  trend: 0.04  },
+    "ADFB":     { vol: 0.018, stepSize: 0.05,  trend: 0.015 },
+    "BIHL":     { vol: 0.016, stepSize: 0.02,  trend: 0.025 },
+    "ABSA":     { vol: 0.014, stepSize: 0.01,  trend: 0.02  },
+    "FNBB":     { vol: 0.014, stepSize: 0.01,  trend: 0.03  },
+    "ACCESS":   { vol: 0.015, stepSize: 0.01,  trend: -0.01 },
+    "BBS":      { vol: 0.012, stepSize: 0.01,  trend: -0.015},
+    "TURNSTAR": { vol: 0.011, stepSize: 0.01,  trend: 0.025 }
+};
+
+function hashSimSymbol(symbol) {
+    let h = 2166136261;
+    for (let i = 0; i < symbol.length; i++) {
+        h ^= symbol.charCodeAt(i);
+        h = Math.imul(h, 16777619);
+    }
+    return Math.abs(h);
+}
+
+function roundSimStep(value, step) {
+    const s = step > 0 ? step : 0.01;
+    return Number((Math.round(value / s) * s).toFixed(4));
+}
+
+function simulatePriceHistory(symbol, currentPrice, period = "1M") {
+    const cleanSym = normalizeTicker(symbol) || "BSE";
+    const anchorPrice = Number(currentPrice) > 0 ? Number(currentPrice) : 1.0;
+    const profile = SIM_TICKER_PROFILES[cleanSym] || { vol: 0.016, stepSize: 0.01, trend: 0.01 };
+
+    const periodConfig = {
+        "1W": { points: 7,  daysStep: 1,  scaleVol: 0.45 },
+        "1M": { points: 22, daysStep: 1,  scaleVol: 1.0  },
+        "6M": { points: 26, daysStep: 7,  scaleVol: 1.85 },
+        "1Y": { points: 24, daysStep: 15, scaleVol: 2.4  }
+    };
+    const cfg = periodConfig[period] || periodConfig["1M"];
+    const seedBase = hashSimSymbol(`${cleanSym}:${period}`);
+
+    const rawWalk = [anchorPrice];
+    let level = anchorPrice;
+    const totalMove = anchorPrice * profile.trend * cfg.scaleVol;
+    const startTarget = Math.max(profile.stepSize, anchorPrice - totalMove);
+
+    for (let i = cfg.points - 1; i >= 1; i--) {
+        const s = (seedBase + i * 7919) % 10000;
+        const u1 = ((s % 997) + 1) / 998;
+        const u2 = (((s * 37) % 991) + 1) / 992;
+        const gauss = Math.sqrt(-2.0 * Math.log(u1)) * Math.cos(2.0 * Math.PI * u2);
+
+        const progress = (cfg.points - i) / cfg.points;
+        const expectedPath = startTarget + (anchorPrice - startTarget) * progress;
+        const meanRevert = (expectedPath - level) * 0.25;
+        const shock = level * profile.vol * (cfg.scaleVol * 0.55) * gauss;
+
+        level = Math.max(profile.stepSize, roundSimStep(level + meanRevert + shock, profile.stepSize));
+        rawWalk.unshift(level);
+    }
+
+    const firstVal = rawWalk[0];
+    const driftCorrection = startTarget - firstVal;
+    const n = rawWalk.length;
+    const prices = rawWalk.map((val, idx) => {
+        if (idx === n - 1) return Number(anchorPrice.toFixed(2));
+        const weight = (n - 1 - idx) / (n - 1);
+        const adjusted = Math.max(profile.stepSize, roundSimStep(val + driftCorrection * weight, profile.stepSize));
+        return Number(adjusted.toFixed(2));
+    });
+
+    const endDate = new Date();
+    const labels = prices.map((_, idx) => {
+        const offsetDays = (n - 1 - idx) * cfg.daysStep;
+        const d = new Date(endDate.getTime() - offsetDays * 86400000);
+        return d.toLocaleDateString("en-GB", { day: "2-digit", month: "short" });
+    });
+
+    return { labels, prices };
+}
+
+function ensureSimHistoryModal() {
+    let overlay = document.getElementById("bse-sim-history-modal");
+    if (overlay) return overlay;
+
+    overlay = document.createElement("div");
+    overlay.id = "bse-sim-history-modal";
+    overlay.style.cssText = `
+        display: none; position: fixed; inset: 0; z-index: 6000;
+        background: rgba(0, 0, 0, 0.7); backdrop-filter: blur(10px);
+        -webkit-backdrop-filter: blur(10px); align-items: center;
+        justify-content: center; padding: 16px;
+    `;
+
+    overlay.innerHTML = `
+        <div onclick="event.stopPropagation()" style="
+            width: 100%; max-width: 480px; border-radius: 22px; padding: 18px;
+            background: var(--bg-surface, #111827); color: var(--text-main, #f9fafb);
+            border: 1px solid var(--card-border, rgba(255,255,255,0.14));
+            box-shadow: 0 18px 40px rgba(0,0,0,0.5);
+        ">
+            <div style="display:flex; justify-content:space-between; align-items:center; border-bottom:1px solid var(--card-border, rgba(255,255,255,0.1)); padding-bottom:10px;">
+                <div>
+                    <strong id="bse-sim-title" style="font-size:1.05rem; color:var(--accent-orange);">TICKER</strong>
+                    <div id="bse-sim-subtitle" style="font-size:0.75rem; color:var(--text-muted, #94a3b8);">Simulated BSE Price History</div>
+                </div>
+                <button type="button" id="bse-sim-close" style="padding:6px 12px; border-radius:10px; font-size:0.8rem; cursor:pointer;">✕</button>
+            </div>
+
+            <div style="display:grid; grid-template-columns:repeat(3,1fr); gap:8px; margin:12px 0;">
+                <div style="background:var(--input-bg, #1e293b); border:1px solid var(--card-border, rgba(255,255,255,0.1)); border-radius:12px; padding:8px; text-align:center;">
+                    <span style="display:block; font-size:0.65rem; color:var(--text-muted, #94a3b8);">PERIOD HIGH</span>
+                    <strong id="bse-sim-high" style="display:block; font-size:0.85rem; margin-top:2px;">P0.00</strong>
+                </div>
+                <div style="background:var(--input-bg, #1e293b); border:1px solid var(--card-border, rgba(255,255,255,0.1)); border-radius:12px; padding:8px; text-align:center;">
+                    <span style="display:block; font-size:0.65rem; color:var(--text-muted, #94a3b8);">PERIOD LOW</span>
+                    <strong id="bse-sim-low" style="display:block; font-size:0.85rem; margin-top:2px;">P0.00</strong>
+                </div>
+                <div style="background:var(--input-bg, #1e293b); border:1px solid var(--card-border, rgba(255,255,255,0.1)); border-radius:12px; padding:8px; text-align:center;">
+                    <span style="display:block; font-size:0.65rem; color:var(--text-muted, #94a3b8);">PERIOD CHANGE</span>
+                    <strong id="bse-sim-chg" style="display:block; font-size:0.85rem; margin-top:2px;">+0.00%</strong>
+                </div>
+            </div>
+
+            <div id="bse-sim-period-btns" style="display:flex; gap:6px; justify-content:center; margin-bottom:12px;">
+                <button type="button" data-period="1W" style="padding:6px 12px; font-size:0.75rem; border-radius:10px; cursor:pointer;">1W</button>
+                <button type="button" data-period="1M" style="padding:6px 12px; font-size:0.75rem; border-radius:10px; background:var(--accent-orange); color:#fff; cursor:pointer;">1M</button>
+                <button type="button" data-period="6M" style="padding:6px 12px; font-size:0.75rem; border-radius:10px; cursor:pointer;">6M</button>
+                <button type="button" data-period="1Y" style="padding:6px 12px; font-size:0.75rem; border-radius:10px; cursor:pointer;">1Y</button>
+            </div>
+
+            <div style="height:220px; position:relative;">
+                <canvas id="bse-sim-history-canvas"></canvas>
+            </div>
+        </div>
+    `;
+
+    overlay.addEventListener("click", () => { overlay.style.display = "none"; });
+    overlay.querySelector("#bse-sim-close").addEventListener("click", () => { overlay.style.display = "none"; });
+
+    overlay.querySelectorAll("#bse-sim-period-btns button").forEach(btn => {
+        btn.addEventListener("click", () => {
+            if (!activeSimContext) return;
+            overlay.querySelectorAll("#bse-sim-period-btns button").forEach(b => {
+                b.style.background = "var(--input-bg, #1e293b)";
+                b.style.color = "var(--text-muted, #94a3b8)";
+            });
+            btn.style.background = "var(--accent-orange)";
+            btn.style.color = "#fff";
+            renderSimDetailHistory(activeSimContext.symbol, activeSimContext.company, activeSimContext.price, btn.dataset.period);
+        });
+    });
+
+    document.body.appendChild(overlay);
+    return overlay;
+}
+
+function renderSimDetailHistory(symbol, company, currentPrice, period = "1M") {
+    if (typeof window.Chart === "undefined") return;
+    const overlay = ensureSimHistoryModal();
+    const { labels, prices } = simulatePriceHistory(symbol, currentPrice, period);
+
+    const first = prices[0] || currentPrice || 1;
+    const last = prices[prices.length - 1] || currentPrice || 1;
+    const high = Math.max(...prices);
+    const low = Math.min(...prices);
+    const pctChange = first > 0 ? (((last - first) / first) * 100) : 0;
+    const isPositive = pctChange >= 0;
+
+    document.getElementById("bse-sim-title").textContent = `${symbol} • P${last.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+    document.getElementById("bse-sim-subtitle").textContent = company || "Botswana Stock Exchange Equity";
+    document.getElementById("bse-sim-high").textContent = `P${high.toFixed(2)}`;
+    document.getElementById("bse-sim-low").textContent = `P${low.toFixed(2)}`;
+
+    const chgEl = document.getElementById("bse-sim-chg");
+    chgEl.textContent = `${isPositive ? "+" : ""}${pctChange.toFixed(2)}%`;
+    chgEl.style.color = isPositive ? "#22c55e" : "#ef4444";
+
+    const canvas = document.getElementById("bse-sim-history-canvas");
+    if (simHistoryChartInstance) {
+        simHistoryChartInstance.destroy();
+        simHistoryChartInstance = null;
+    }
+
+    const lineColor = isPositive ? "#00e676" : "#ff5722";
+    simHistoryChartInstance = new window.Chart(canvas.getContext("2d"), {
+        type: "line",
+        data: {
+            labels,
+            datasets: [{
+                label: `${symbol} Price (P)`,
+                data: prices,
+                borderColor: lineColor,
+                backgroundColor: isPositive ? "rgba(0, 230, 118, 0.12)" : "rgba(255, 87, 34, 0.12)",
+                borderWidth: 2.2,
+                pointRadius: 2,
+                pointHoverRadius: 5,
+                tension: 0.3,
+                fill: true
+            }]
+        },
+        options: {
+            responsive: true,
+            maintainAspectRatio: false,
+            plugins: {
+                legend: { display: false },
+                datalabels: { display: false },
+                tooltip: { callbacks: { label: (ctx) => `P${Number(ctx.parsed.y).toFixed(2)}` } }
+            },
+            scales: {
+                x: { ticks: { color: "#94a3b8", maxTicksLimit: 6, font: { size: 10 } }, grid: { display: false } },
+                y: {
+                    ticks: { color: "#94a3b8", font: { size: 10 }, callback: (val) => `P${Number(val).toFixed(2)}` },
+                    grid: { color: "rgba(148, 163, 184, 0.12)" }
+                }
+            }
+        }
+    });
+}
+
+window.openSimulatedHistoryModal = function(symbol, company, currentPrice) {
+    activeSimContext = { symbol, company, price: currentPrice };
+    const overlay = ensureSimHistoryModal();
+    overlay.querySelectorAll("#bse-sim-period-btns button").forEach(b => {
+        const active = b.dataset.period === "1M";
+        b.style.background = active ? "var(--accent-orange)" : "var(--input-bg, #1e293b)";
+        b.style.color = active ? "#fff" : "var(--text-muted, #94a3b8)";
+    });
+    overlay.style.display = "flex";
+    renderSimDetailHistory(symbol, company, currentPrice, "1M");
+};
+
+function renderMarketSymbolSparklines() {
+    const grid = document.getElementById("market-prices-grid");
+    if (!grid || typeof window.Chart === "undefined") return;
+
+    for (const [canvasId, chart] of marketSparklineCharts.entries()) {
+        if (!document.getElementById(canvasId)) {
+            chart.destroy();
+            marketSparklineCharts.delete(canvasId);
+        }
+    }
+
+    grid.querySelectorAll(".price-row").forEach((row, index) => {
+        const canvas = row.querySelector("canvas.bse-row-sparkline-canvas");
+        if (!canvas) return;
+
+        const sym = normalizeTicker(row.getAttribute("data-symbol")) || `TICKER${index}`;
+        const meta = getStockMeta(sym);
+        const currentPrice = Number(meta.price) || 0;
+        const { prices: series } = simulatePriceHistory(sym, currentPrice, "1M");
+        const isUp = series[series.length - 1] >= series[0];
+        const strokeColor = isUp ? "#00e676" : "#ff5722";
+
+        if (marketSparklineCharts.has(canvas.id)) {
+            marketSparklineCharts.get(canvas.id).destroy();
+            marketSparklineCharts.delete(canvas.id);
+        }
+
+        const chart = new window.Chart(canvas.getContext("2d"), {
+            type: "line",
+            data: {
+                labels: series.map((_, i) => i + 1),
+                datasets: [{
+                    data: series,
+                    borderColor: strokeColor,
+                    borderWidth: 1.8,
+                    pointRadius: 0,
+                    tension: 0.35,
+                    fill: false
+                }]
+            },
+            options: {
+                responsive: true,
+                maintainAspectRatio: false,
+                animation: false,
+                plugins: {
+                    legend: { display: false },
+                    tooltip: { enabled: false },
+                    datalabels: { display: false }
+                },
+                scales: {
+                    x: { display: false },
+                    y: {
+                        display: false,
+                        min: Math.min(...series) * 0.995,
+                        max: Math.max(...series) * 1.005
+                    }
+                }
+            }
+        });
+
+        marketSparklineCharts.set(canvas.id, chart);
+    });
+}
+
+// --- SELL GENERATOR MODAL & LOGIC ---
+function getOwnedShares(sym) {
+    const norm = normalizeTicker(sym);
+    return holdings
+        .filter(h => normalizeTicker(h.symbol) === norm && Number(h.qty) > 0)
+        .reduce((sum, h) => sum + Number(h.qty), 0);
+}
+
+function ensureSellModal() {
+    if (document.getElementById('bse-sell-modal')) return;
+
+    const modal = document.createElement('div');
+    modal.id = 'bse-sell-modal';
+    modal.style.cssText = `
+        display: none; position: fixed; inset: 0; z-index: 10000;
+        background: rgba(0, 0, 0, 0.72); backdrop-filter: blur(6px);
+        align-items: center; justify-content: center; padding: 16px;
+    `;
+
+    modal.innerHTML = `
+        <div onclick="event.stopPropagation()" style="
+            width: 100%; max-width: 420px; border-radius: 16px; padding: 18px;
+            background: var(--bg-surface, #111827); color: var(--text-main, #f9fafb);
+            border: 1px solid var(--card-border, rgba(255,255,255,0.12));
+            box-shadow: 0 18px 40px rgba(0,0,0,0.55);
+        ">
+            <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:12px;">
+                <div>
+                    <div style="font-size:1.05rem; font-weight:700;">Sell <span id="bse-sell-symbol"></span></div>
+                    <div style="font-size:0.8rem; color:var(--text-muted, #94a3b8);">
+                        Market Price: <strong id="bse-sell-price"></strong> • Owned: <strong id="bse-sell-owned">0</strong> shares
+                    </div>
+                </div>
+                <button id="bse-sell-close" type="button" style="
+                    background:transparent; border:none; color:var(--text-muted, #94a3b8);
+                    font-size:1.2rem; cursor:pointer; padding:4px 8px;
+                ">✕</button>
+            </div>
+
+            <div style="display:grid; grid-template-columns:1fr 1fr; gap:8px; margin-bottom:12px;">
+                <button id="bse-sell-mode-shares" type="button" style="
+                    padding:8px; border-radius:8px; border:1px solid var(--card-border, rgba(255,255,255,0.15));
+                    background:var(--input-bg, #1e293b); color:var(--text-main, #fff); font-weight:600; cursor:pointer;
+                ">By Shares</button>
+                <button id="bse-sell-mode-amount" type="button" style="
+                    padding:8px; border-radius:8px; border:1px solid var(--card-border, rgba(255,255,255,0.15));
+                    background:transparent; color:var(--text-muted, #94a3b8); font-weight:600; cursor:pointer;
+                ">By Value (Pula)</button>
+            </div>
+
+            <label id="bse-sell-input-label" for="bse-sell-input" style="display:block; font-size:0.8rem; margin-bottom:6px; color:var(--text-muted, #94a3b8);">
+                Quantity to Sell (Shares)
+            </label>
+            <div style="display:flex; gap:8px; margin-bottom:12px;">
+                <input id="bse-sell-input" type="number" min="0" step="any" placeholder="e.g., 50" style="
+                    flex:1; padding:10px 12px; border-radius:10px;
+                    border:1px solid var(--card-border, rgba(255,255,255,0.15));
+                    background:var(--input-bg, #1e293b); color:var(--text-main, #fff); font-size:0.95rem;
+                "/>
+                <button id="bse-sell-max-btn" type="button" style="
+                    padding:0 12px; border-radius:10px; border:1px solid var(--card-border, rgba(255,255,255,0.15));
+                    background:rgba(239,68,68,0.15); color:#f87171; font-weight:700; font-size:0.78rem; cursor:pointer;
+                ">MAX</button>
+            </div>
+
+            <div style="
+                padding:12px; border-radius:10px; margin-bottom:12px; font-size:0.82rem;
+                background:var(--input-bg, #1e293b); border:1px solid var(--card-border, rgba(255,255,255,0.1));
+            ">
+                <div style="display:flex; justify-content:space-between; margin-bottom:4px;">
+                    <span>Gross Proceeds:</span>
+                    <strong id="bse-sell-gross">P0.00</strong>
+                </div>
+                <div style="display:flex; justify-content:space-between; margin-bottom:4px; color:var(--text-muted, #94a3b8);">
+                    <span>Est. Fees & Levies (1.375%):</span>
+                    <span id="bse-sell-fees">-P0.00</span>
+                </div>
+                <div style="display:flex; justify-content:space-between; border-top:1px solid rgba(255,255,255,0.08); padding-top:6px; margin-top:6px;">
+                    <span>Est. Net Proceeds:</span>
+                    <strong id="bse-sell-net" style="color:#4ade80;">P0.00</strong>
+                </div>
+            </div>
+
+            <div style="display:grid; grid-template-columns:1fr 1fr; gap:8px; margin-bottom:10px;">
+                <input id="bse-sell-name" type="text" placeholder="Client Name" style="
+                    padding:9px 10px; border-radius:8px; border:1px solid var(--card-border, rgba(255,255,255,0.15));
+                    background:var(--input-bg, #1e293b); color:var(--text-main, #fff); font-size:0.82rem;
+                "/>
+                <input id="bse-sell-ref" type="text" placeholder="CSD / Client Ref" style="
+                    padding:9px 10px; border-radius:8px; border:1px solid var(--card-border, rgba(255,255,255,0.15));
+                    background:var(--input-bg, #1e293b); color:var(--text-main, #fff); font-size:0.82rem;
+                "/>
+            </div>
+
+            <div style="display:grid; grid-template-columns:1fr 1fr; gap:8px; margin-bottom:14px;">
+                <input id="bse-sell-phone" type="text" placeholder="Phone Number" style="
+                    padding:9px 10px; border-radius:8px; border:1px solid var(--card-border, rgba(255,255,255,0.15));
+                    background:var(--input-bg, #1e293b); color:var(--text-main, #fff); font-size:0.82rem;
+                "/>
+                <select id="bse-sell-broker" style="
+                    padding:9px 10px; border-radius:8px; border:1px solid var(--card-border, rgba(255,255,255,0.15));
+                    background:var(--input-bg, #1e293b); color:var(--text-main, #fff); font-size:0.82rem;
+                ">
+                    <option value="imara">Imara Capital</option>
+                    <option value="motswedi">Motswedi Securities</option>
+                </select>
+            </div>
+
+            <div style="display:flex; gap:8px;">
+                <button id="bse-sell-record-btn" type="button" style="
+                    flex:1; padding:10px; border-radius:10px; border:1px solid rgba(255,255,255,0.18);
+                    background:rgba(255,255,255,0.08); color:var(--text-main, #fff); font-weight:600; font-size:0.82rem; cursor:pointer;
+                ">Update Holdings</button>
+                <button id="bse-sell-email-btn" type="button" style="
+                    flex:1; padding:10px; border-radius:10px; border:none;
+                    background:#ef4444; color:#fff; font-weight:700; font-size:0.82rem; cursor:pointer;
+                ">Generate Sell Order ↗</button>
+            </div>
+        </div>
+    `;
+
+    document.body.appendChild(modal);
+
+    document.getElementById('bse-sell-close').addEventListener('click', closeSellModal);
+    modal.addEventListener('click', () => { closeSellModal(); });
+
+    document.getElementById('bse-sell-mode-shares').addEventListener('click', () => setSellMode('shares'));
+    document.getElementById('bse-sell-mode-amount').addEventListener('click', () => setSellMode('amount'));
+    document.getElementById('bse-sell-input').addEventListener('input', calculateSellEstimate);
+
+    document.getElementById('bse-sell-max-btn').addEventListener('click', () => {
+        const owned = getOwnedShares(currentSellSymbol);
+        setSellMode('shares');
+        document.getElementById('bse-sell-input').value = owned > 0 ? String(owned) : '';
+        calculateSellEstimate();
+    });
+
+    document.getElementById('bse-sell-record-btn').addEventListener('click', () => {
+        const shares = getComputedSellShares();
+        if (!shares || shares <= 0) {
+            return alert('Please enter a valid share quantity or Pula value to sell.');
+        }
+        applySellToHoldings(currentSellSymbol, shares);
+        closeSellModal();
+    });
+
+    document.getElementById('bse-sell-email-btn').addEventListener('click', generateSellEmail);
+}
+
+function setSellMode(mode) {
+    sellMode = mode;
+    const label = document.getElementById('bse-sell-input-label');
+    const input = document.getElementById('bse-sell-input');
+    const btnShares = document.getElementById('bse-sell-mode-shares');
+    const btnAmount = document.getElementById('bse-sell-mode-amount');
+
+    if (mode === 'shares') {
+        label.innerText = 'Quantity to Sell (Shares)';
+        input.placeholder = 'e.g., 50';
+        btnShares.style.background = 'var(--input-bg, #1e293b)';
+        btnShares.style.color = 'var(--text-main, #fff)';
+        btnAmount.style.background = 'transparent';
+        btnAmount.style.color = 'var(--text-muted, #94a3b8)';
+    } else {
+        label.innerText = 'Target Sale Value (Pula)';
+        input.placeholder = 'e.g., 2500';
+        btnAmount.style.background = 'var(--input-bg, #1e293b)';
+        btnAmount.style.color = 'var(--text-main, #fff)';
+        btnShares.style.background = 'transparent';
+        btnShares.style.color = 'var(--text-muted, #94a3b8)';
+    }
+    calculateSellEstimate();
+}
+
+function getComputedSellShares() {
+    const raw = parseFloat(document.getElementById('bse-sell-input').value) || 0;
+    if (raw <= 0 || currentSellPrice <= 0) return 0;
+    if (sellMode === 'shares') return raw;
+    return Math.floor(raw / currentSellPrice);
+}
+
+function calculateSellEstimate() {
+    const shares = getComputedSellShares();
+    const gross = shares * currentSellPrice;
+    const fees = gross * 0.01375;
+    const net = Math.max(0, gross - fees);
+
+    document.getElementById('bse-sell-gross').innerText = formatCurrency(gross);
+    document.getElementById('bse-sell-fees').innerText = '-' + formatCurrency(fees);
+    document.getElementById('bse-sell-net').innerText = formatCurrency(net);
+}
+
+function applySellToHoldings(sym, sellQty) {
+    const norm = normalizeTicker(sym);
+    let remainingToSell = sellQty;
+    for (let i = holdings.length - 1; i >= 0 && remainingToSell > 0; i--) {
+        if (normalizeTicker(holdings[i].symbol) === norm) {
+            const currentQty = Number(holdings[i].qty) || 0;
+            if (currentQty <= remainingToSell) {
+                remainingToSell -= currentQty;
+                holdings.splice(i, 1);
+            } else {
+                holdings[i].qty = currentQty - remainingToSell;
+                remainingToSell = 0;
+            }
+        }
+    }
+    saveAndRender();
+}
+
+function generateSellEmail() {
+    const shares = getComputedSellShares();
+    const name = (document.getElementById('bse-sell-name').value || '').trim();
+    const ref = (document.getElementById('bse-sell-ref').value || '').trim();
+    const phone = (document.getElementById('bse-sell-phone').value || '').trim();
+    const brokerKey = document.getElementById('bse-sell-broker').value;
+
+    if (!shares || shares <= 0) {
+        return alert('Please enter a valid share quantity or Pula value to sell.');
+    }
+    if (!name || !ref || !phone) {
+        return alert('Please fill in your name, CSD/Client Reference, and phone number.');
+    }
+
+    localStorage.setItem('trade_name', name);
+    localStorage.setItem('trade_ref', ref);
+    localStorage.setItem('trade_phone', phone);
+
+    const brokerEmail = brokerKey === 'imara' ? 'icssales@imara.com' : 'motswedi@motswedi.co.bw';
+    const gross = shares * currentSellPrice;
+    const net = Math.max(0, gross * (1 - 0.01375));
+    const subject = `Request to Sell Shares – ${name} (${ref})`;
+
+    const body =
+        `Good day Dealing Desk,\n\n` +
+        `Please Sell ${shares} ${currentSellSymbol} shares at best available market price.\n\n` +
+        `Quantity: ${shares} shares\n` +
+        `Indicative Price: P${Number(currentSellPrice).toFixed(2)}\n` +
+        `Estimated Gross Value: P${gross.toFixed(2)}\n` +
+        `Estimated Net Proceeds: P${net.toFixed(2)}\n\n` +
+        `Client Name: ${name}\n` +
+        `CSD / Client Ref: ${ref}\n` +
+        `Contact: ${phone}\n\n` +
+        `Signature:\n[Insert Signature]`;
+
+    window.location.href = `mailto:${brokerEmail}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`;
+    closeSellModal();
+}
+
+window.openSellModal = function(symbol, price) {
+    ensureSellModal();
+    currentSellSymbol = normalizeTicker(symbol);
+    currentSellPrice = Number(price) || 0;
+    const owned = getOwnedShares(currentSellSymbol);
+
+    document.getElementById('bse-sell-symbol').innerText = currentSellSymbol;
+    document.getElementById('bse-sell-price').innerText = formatCurrency(currentSellPrice);
+    document.getElementById('bse-sell-owned').innerText = String(owned);
+    document.getElementById('bse-sell-input').value = owned > 0 ? String(owned) : '';
+
+    document.getElementById('bse-sell-name').value = localStorage.getItem('trade_name') || '';
+    document.getElementById('bse-sell-ref').value = localStorage.getItem('trade_ref') || '';
+    document.getElementById('bse-sell-phone').value = localStorage.getItem('trade_phone') || '';
+
+    setSellMode('shares');
+    calculateSellEstimate();
+    document.getElementById('bse-sell-modal').style.display = 'flex';
+};
+
+window.closeSellModal = function() {
+    const modal = document.getElementById('bse-sell-modal');
+    if (modal) modal.style.display = 'none';
+};
 
 window.saveAndRender = function() {
     localStorage.setItem('bse_portfolio', JSON.stringify(holdings));
@@ -1061,10 +1640,14 @@ function initMarketPricesGrid() {
     grid.innerHTML = '';
 
     const seen = new Set();
+    let rowIdx = 0;
     STOCKS.forEach(s => {
         const sym = normalizeTicker(s.symbol);
         if (!isValidBseTicker(sym) || seen.has(sym)) return;
         seen.add(sym);
+
+        const safeName = (s.name || sym).replace(/'/g, "\\'");
+        const sparkId = `bse-spark-${sym.replace(/[^A-Z0-9_-]/g, '')}-${rowIdx++}`;
 
         const row = document.createElement('div');
         row.className = 'price-row';
@@ -1075,15 +1658,21 @@ function initMarketPricesGrid() {
                 <span>${sym} • ${formatCurrency(s.price)}</span>
                 <span>${s.name}</span>
             </div>
-            <div class="price-actions" style="gap: 8px;">
+            <div onclick="event.stopPropagation(); openSimulatedHistoryModal('${sym}', '${safeName}', ${Number(s.price) || 0})" title="View ${sym} simulated price history" style="width:74px; height:30px; flex-shrink:0; cursor:pointer; border-radius:8px; padding:2px; background:rgba(255,255,255,0.03); display:flex; align-items:center; justify-content:center;">
+                <canvas id="${sparkId}" class="bse-row-sparkline-canvas" style="width:100%; height:100%; pointer-events:none;"></canvas>
+            </div>
+            <div class="price-actions" style="gap: 6px;">
                 <button class="btn-outline" style="padding: 6px 8px; border-radius: 8px;" onclick="addToWatchlist('${sym}', ${s.price})" title="Add to Watchlist">
                     <svg viewBox="0 0 24 24" style="width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2;"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>
                 </button>
+                <button class="action-btn-sm" style="background: rgba(239, 68, 68, 0.16); color: #f87171; border: 1px solid rgba(239, 68, 68, 0.45); padding: 6px 10px; border-radius: 8px; font-weight: 600;" onclick="openSellModal('${sym}', ${s.price})">Sell</button>
                 <button class="action-btn-sm" style="background: var(--accent-orange); color: white; border: none; padding: 6px 12px;" onclick="openTradeModal('${sym}', ${s.price})">Buy</button>
             </div>
         `;
         grid.appendChild(row);
     });
+
+    renderMarketSymbolSparklines();
 }
 
 window.filterMarketGrid = function() {
@@ -1237,17 +1826,7 @@ function renderModalChart() {
     const ctx = canvas.getContext('2d');
     if (modalChartInstance) modalChartInstance.destroy();
 
-    let points = 30, labels = [];
-    if (currentChartPeriod === '1W') { points = 7; labels = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun']; }
-    else if (currentChartPeriod === '1M') { points = 30; }
-    else if (currentChartPeriod === '6M') { points = 26; }
-    else if (currentChartPeriod === '1Y') { points = 12; labels = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']; }
-
-    if (labels.length === 0) for (let i = points; i > 0; i--) labels.push(`-${i}d`);
-
-    let dataPoints = [], price = currentChartPrice * (0.85 + Math.random() * 0.15);
-    for (let i = 0; i < points; i++) { price += price * ((Math.random() - 0.48) * 0.03); dataPoints.push(price); }
-    dataPoints[dataPoints.length - 1] = currentChartPrice;
+    const { labels, prices: dataPoints } = simulatePriceHistory(currentChartSymbol, currentChartPrice, currentChartPeriod);
 
     const isUp = dataPoints[dataPoints.length - 1] >= dataPoints[0];
     const lineColor = isUp ? 'var(--success-color)' : 'var(--danger-color)';
@@ -1258,7 +1837,7 @@ function renderModalChart() {
     modalChartInstance = new Chart(ctx, {
         type: 'line',
         data: { labels: labels, datasets: [{ data: dataPoints, borderColor: lineColor, backgroundColor: gradient, borderWidth: 2, pointRadius: 0, fill: true, tension: 0.3 }] },
-        options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { display: false } }, scales: { x: { display: false }, y: { display: false } } }
+        options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { display: false }, datalabels: { display: false } }, scales: { x: { display: false }, y: { display: false } } }
     });
 }
 
