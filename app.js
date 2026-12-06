@@ -2090,3 +2090,35 @@ document.addEventListener('DOMContentLoaded', () => {
 
     setInterval(() => { fetchLiveMarketData(false); }, 3600000);
 });
+const ipoBannerTitle = document.querySelector('#ipo-days')?.closest('.card, div')?.querySelector('h3, h4, .card-title, span');
+const listingTarget = new Date('2026-12-07T09:00:00+02:00').getTime();
+
+setInterval(() => {
+    const now = Date.now();
+    const diff = listingTarget - now;
+    const dEl = document.getElementById('ipo-days');
+    const hEl = document.getElementById('ipo-hours');
+    const mEl = document.getElementById('ipo-mins');
+    const sEl = document.getElementById('ipo-secs');
+
+    if (!dEl || !hEl || !mEl || !sEl) return;
+
+    if (ipoBannerTitle && ipoBannerTitle.textContent.toUpperCase().includes('IPO CLOSES IN')) {
+        ipoBannerTitle.textContent = 'STANBIC BANK BOTSWANA BSE LISTING IN';
+    }
+
+    if (diff > 0) {
+        dEl.innerText = String(Math.floor(diff / (1000 * 60 * 60 * 24))).padStart(2, '0');
+        hEl.innerText = String(Math.floor((diff / (1000 * 60 * 60)) % 24)).padStart(2, '0');
+        mEl.innerText = String(Math.floor((diff / 1000 / 60) % 60)).padStart(2, '0');
+        sEl.innerText = String(Math.floor((diff / 1000) % 60)).padStart(2, '0');
+    } else {
+        dEl.innerText = '00';
+        hEl.innerText = '00';
+        mEl.innerText = '00';
+        sEl.innerText = '00';
+        if (ipoBannerTitle) {
+            ipoBannerTitle.textContent = 'STANBIC BANK BOTSWANA LISTED ON BSE';
+        }
+    }
+}, 1000);
