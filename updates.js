@@ -843,6 +843,7 @@ window.shareBseTrackerApp = async function() {
         prompt("Copy and share this link:", shareData.url);
     }
 };
+
 (function () {
     const SELL_BTN_CLASS = 'bse-sell-btn';
     let currentSellSymbol = '';
@@ -1147,7 +1148,7 @@ window.shareBseTrackerApp = async function() {
         if (modal) modal.style.display = 'none';
     };
 
-    function injectSellButtons() {
+    function syncMarketRowEnhancements() {
         const grid = document.getElementById('market-prices-grid');
         if (!grid) return;
 
@@ -1184,6 +1185,10 @@ window.shareBseTrackerApp = async function() {
                 actions.appendChild(sellBtn);
             }
         });
+
+        if (typeof window.renderMarketSymbolSparklines === 'function') {
+            window.renderMarketSymbolSparklines();
+        }
     }
 
     function hookMarketGridRenderers() {
@@ -1191,7 +1196,7 @@ window.shareBseTrackerApp = async function() {
             const origInit = window.initMarketPricesGrid;
             window.initMarketPricesGrid = function (...args) {
                 const res = origInit.apply(this, args);
-                injectSellButtons();
+                syncMarketRowEnhancements();
                 return res;
             };
             window.initMarketPricesGrid._sellPatched = true;
@@ -1201,28 +1206,21 @@ window.shareBseTrackerApp = async function() {
             const origSave = window.saveAndRender;
             window.saveAndRender = function (...args) {
                 const res = origSave.apply(this, args);
-                injectSellButtons();
+                syncMarketRowEnhancements();
                 return res;
             };
             window.saveAndRender._sellPatched = true;
         }
     }
 
-    function startSellButtonObserver() {
+    function initSellIntegration() {
         hookMarketGridRenderers();
-        injectSellButtons();
-
-        const grid = document.getElementById('market-prices-grid');
-        if (grid && !grid._sellObserverAttached) {
-            const observer = new MutationObserver(() => injectSellButtons());
-            observer.observe(grid, { childList: true, subtree: true });
-            grid._sellObserverAttached = true;
-        }
+        syncMarketRowEnhancements();
     }
 
     if (document.readyState === 'loading') {
-        document.addEventListener('DOMContentLoaded', startSellButtonObserver);
+        document.addEventListener('DOMContentLoaded', initSellIntegration);
     } else {
-        startSellButtonObserver();
+        initSellIntegration();
     }
 })();
