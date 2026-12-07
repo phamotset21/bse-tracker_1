@@ -630,6 +630,30 @@ window.clearSavedTradeProfile = function() {
     if (phoneEl) phoneEl.value = '';
     alert('Saved local trade details cleared.');
 };
+window.shareBseTrackerApp = async function() {
+    const shareUrl = 'https://phamotset21.github.io/bse-tracker_1/';
+    const shareData = {
+        title: 'BSE Tracker — Live Botswana Stock Prices, Dividends & X-News',
+        text: 'Track Botswana Stock Exchange prices, dividend schedules, and X-News disclosures.',
+        url: shareUrl
+    };
+
+    try {
+        if (navigator.share) {
+            await navigator.share(shareData);
+        } else if (navigator.clipboard && navigator.clipboard.writeText) {
+            await navigator.clipboard.writeText(shareUrl);
+            alert('App link copied to clipboard!');
+        } else {
+            prompt('Copy app link:', shareUrl);
+        }
+    } catch (e) {
+        if (e && e.name !== 'AbortError') {
+            console.warn('Share failed:', e);
+        }
+    }
+};
+
 
 // --- DATA FETCHING ---
 window.fetchLiveMarketData = async function(manual = false) {
