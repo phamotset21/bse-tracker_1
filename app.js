@@ -2122,3 +2122,15 @@ setInterval(() => {
         }
     }
 }, 1000);
+window.clearSavedTradeProfile = function() {
+  localStorage.removeItem('trade_name');
+  localStorage.removeItem('trade_ref');
+  localStorage.removeItem('trade_phone');
+  const nameEl = document.getElementById('trade-user-name');
+  const refEl = document.getElementById('trade-user-ref');
+  const phoneEl = document.getElementById('trade-user-phone');
+  if (nameEl) nameEl.value = '';
+  if (refEl) refEl.value = '';
+  if (phoneEl) phoneEl.value = '';
+  alert('Saved local trade details cleared.');
+};
