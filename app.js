@@ -618,6 +618,19 @@ window.changeChartPalette = function(palette) {
 window.changeChartLegend = function(pos) { chartLegendPosition = pos; localStorage.setItem('bse_chart_legend', pos); saveAndRender(); };
 window.setCustomColor = function(symbol, color) { customColors[normalizeTicker(symbol)] = color; localStorage.setItem('bse_custom_colors', JSON.stringify(customColors)); saveAndRender(); };
 
+window.clearSavedTradeProfile = function() {
+    localStorage.removeItem('trade_name');
+    localStorage.removeItem('trade_ref');
+    localStorage.removeItem('trade_phone');
+    const nameEl = document.getElementById('trade-user-name');
+    const refEl = document.getElementById('trade-user-ref');
+    const phoneEl = document.getElementById('trade-user-phone');
+    if (nameEl) nameEl.value = '';
+    if (refEl) refEl.value = '';
+    if (phoneEl) phoneEl.value = '';
+    alert('Saved local trade details cleared.');
+};
+
 // --- DATA FETCHING ---
 window.fetchLiveMarketData = async function(manual = false) {
     const btn = document.getElementById('refresh-news-btn');
@@ -2077,60 +2090,39 @@ document.addEventListener('DOMContentLoaded', () => {
 
     checkUserSession();
 
-    setInterval(() => {
-        const diff = new Date('2026-12-07T17:00:00') - new Date();
-        const dEl = document.getElementById('ipo-days'), hEl = document.getElementById('ipo-hours'), mEl = document.getElementById('ipo-mins'), sEl = document.getElementById('ipo-secs');
-        if (diff > 0 && dEl) {
+    const ipoBannerTitle = document.querySelector('#ipo-days')?.closest('.card, div')?.querySelector('h3, h4, .card-title, span');
+    const listingTarget = new Date('2026-12-07T09:00:00+02:00').getTime();
+
+    const updateListingCountdown = () => {
+        const diff = listingTarget - Date.now();
+        const dEl = document.getElementById('ipo-days');
+        const hEl = document.getElementById('ipo-hours');
+        const mEl = document.getElementById('ipo-mins');
+        const sEl = document.getElementById('ipo-secs');
+
+        if (!dEl || !hEl || !mEl || !sEl) return;
+
+        if (diff > 0) {
+            if (ipoBannerTitle && ipoBannerTitle.textContent.toUpperCase().includes('IPO CLOSES IN')) {
+                ipoBannerTitle.textContent = 'STANBIC BANK BOTSWANA BSE LISTING IN';
+            }
             dEl.innerText = String(Math.floor(diff / (1000 * 60 * 60 * 24))).padStart(2, '0');
             hEl.innerText = String(Math.floor((diff / (1000 * 60 * 60)) % 24)).padStart(2, '0');
             mEl.innerText = String(Math.floor((diff / 1000 / 60) % 60)).padStart(2, '0');
             sEl.innerText = String(Math.floor((diff / 1000) % 60)).padStart(2, '0');
+        } else {
+            dEl.innerText = '00';
+            hEl.innerText = '00';
+            mEl.innerText = '00';
+            sEl.innerText = '00';
+            if (ipoBannerTitle) {
+                ipoBannerTitle.textContent = 'STANBIC BANK BOTSWANA LISTED ON BSE';
+            }
         }
-    }, 1000);
+    };
+
+    updateListingCountdown();
+    setInterval(updateListingCountdown, 1000);
 
     setInterval(() => { fetchLiveMarketData(false); }, 3600000);
 });
-const ipoBannerTitle = document.querySelector('#ipo-days')?.closest('.card, div')?.querySelector('h3, h4, .card-title, span');
-const listingTarget = new Date('2026-12-07T09:00:00+02:00').getTime();
-
-setInterval(() => {
-    const now = Date.now();
-    const diff = listingTarget - now;
-    const dEl = document.getElementById('ipo-days');
-    const hEl = document.getElementById('ipo-hours');
-    const mEl = document.getElementById('ipo-mins');
-    const sEl = document.getElementById('ipo-secs');
-
-    if (!dEl || !hEl || !mEl || !sEl) return;
-
-    if (ipoBannerTitle && ipoBannerTitle.textContent.toUpperCase().includes('IPO CLOSES IN')) {
-        ipoBannerTitle.textContent = 'STANBIC BANK BOTSWANA BSE LISTING IN';
-    }
-
-    if (diff > 0) {
-        dEl.innerText = String(Math.floor(diff / (1000 * 60 * 60 * 24))).padStart(2, '0');
-        hEl.innerText = String(Math.floor((diff / (1000 * 60 * 60)) % 24)).padStart(2, '0');
-        mEl.innerText = String(Math.floor((diff / 1000 / 60) % 60)).padStart(2, '0');
-        sEl.innerText = String(Math.floor((diff / 1000) % 60)).padStart(2, '0');
-    } else {
-        dEl.innerText = '00';
-        hEl.innerText = '00';
-        mEl.innerText = '00';
-        sEl.innerText = '00';
-        if (ipoBannerTitle) {
-            ipoBannerTitle.textContent = 'STANBIC BANK BOTSWANA LISTED ON BSE';
-        }
-    }
-}, 1000);
-window.clearSavedTradeProfile = function() {
-  localStorage.removeItem('trade_name');
-  localStorage.removeItem('trade_ref');
-  localStorage.removeItem('trade_phone');
-  const nameEl = document.getElementById('trade-user-name');
-  const refEl = document.getElementById('trade-user-ref');
-  const phoneEl = document.getElementById('trade-user-phone');
-  if (nameEl) nameEl.value = '';
-  if (refEl) refEl.value = '';
-  if (phoneEl) phoneEl.value = '';
-  alert('Saved local trade details cleared.');
-};
