@@ -1,10 +1,10 @@
 <!DOCTYPE html>
 <html lang="en" data-theme="dark">
 <head>
-        <link rel="icon" type="image/png" sizes="192x192" href="icon-192.png">
-<link rel="apple-touch-icon" sizes="180x180" href="apple-touch-icon.png">
+    <link rel="icon" type="image/png" sizes="192x192" href="icon-192.png">
+    <link rel="apple-touch-icon" sizes="180x180" href="apple-touch-icon.png">
 
-        <!-- Primary Meta Tags -->
+    <!-- Primary Meta Tags -->
     <meta name="description" content="Live Botswana Stock Exchange (BSE) prices, X-News disclosures, dividend calendar, and retail portfolio tracker.">
 
     <!-- Open Graph / WhatsApp / Facebook / LinkedIn / Telegram -->
@@ -23,7 +23,7 @@
     <meta name="twitter:title" content="BSE Tracker — Live Botswana Stock Prices, Dividends & X-News">
     <meta name="twitter:description" content="Track live Botswana Stock Exchange prices, dividend schedules, and company X-News disclosures in one place.">
     <meta name="twitter:image" content="https://phamotset21.github.io/bse-tracker_1/preview.png?v=3">
-    
+
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
     <meta name="theme-color" id="meta-theme-color" content="#0d1117">
@@ -31,7 +31,7 @@
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
     <title>Financial Markets Online • BSE Tracker</title>
     <link rel="manifest" href="manifest.json">
-    <link rel="stylesheet" href="style.css?v=20261204-1">
+    <link rel="stylesheet" href="style.css?v=20261207-1">
 </head>
 <body>
     <!-- Ambient Background Orbs -->
@@ -58,9 +58,9 @@
 
         <!-- ==================== TAB 1: HOME ==================== -->
         <section id="tab-home" class="tab-content active">
-            <!-- Stanbic IPO Countdown Card -->
+            <!-- Stanbic Listing Countdown Card -->
             <div class="glass-card ipo-banner">
-                <div class="card-label">STANBIC BANK BOTSWANA IPO CLOSES IN</div>
+                <div class="card-label">STANBIC BANK BOTSWANA BSE LISTING IN</div>
                 <div class="countdown-grid">
                     <div class="cd-box"><strong id="ipo-days">00</strong><span>DAYS</span></div>
                     <div class="cd-box"><strong id="ipo-hours">00</strong><span>HOURS</span></div>
@@ -286,13 +286,26 @@
 
             <div class="glass-card">
                 <div class="card-label">BACKUP &amp; ACCOUNT</div>
-                    <button class="primary-btn" onclick="shareBseTrackerApp()">Share BSE Tracker App</button>
+                <button class="primary-btn" onclick="shareBseTrackerApp()">Share BSE Tracker App</button>
 
                 <div class="btn-group-col">
                     <button class="btn-outline" onclick="copyBackupJSON()">Copy Backup JSON</button>
                     <button class="btn-outline" onclick="restoreBackupJSON()">Restore Backup JSON</button>
                     <button class="btn-outline" style="color: var(--danger-color); border-color: var(--danger-color);" onclick="resetAllData()">Reset Local Data</button>
                     <button class="primary-btn" onclick="handleLogout()">Log Out</button>
+                </div>
+            </div>
+
+            <div class="glass-card" id="privacy-disclaimer-card">
+                <div class="card-label">PRIVACY &amp; DISCLAIMER</div>
+                <p style="font-size: 0.8rem; color: var(--text-muted); line-height: 1.5; margin-bottom: 10px;">
+                    <strong>Informational Only:</strong> Market prices, dividend dates/estimates, simulated price charts, and corporate disclosures are for tracking and informational purposes only and do not constitute licensed financial, investment, or legal advice.
+                </p>
+                <p style="font-size: 0.8rem; color: var(--text-muted); line-height: 1.5; margin-bottom: 12px;">
+                    <strong>Trades &amp; Personal Data:</strong> This app does not execute trades directly. Buy/sell order emails open in your mail client for you to send to your broker. Client name, CSD/client reference, and phone number may be saved locally on your device (<code>localStorage</code>) for convenience, and portfolio holdings sync to your Supabase account when signed in.
+                </p>
+                <div style="display: flex; gap: 8px; flex-wrap: wrap;">
+                    <button type="button" class="btn-outline" onclick="clearSavedTradeProfile()">Clear Saved Trade Details</button>
                 </div>
             </div>
         </section>
@@ -396,20 +409,6 @@
     <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
     <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/chartjs-plugin-datalabels@2"></script>
-    <script src="app.js?v=20261206-4"></script>
-    <script src="updachart-container"6-4"></script>
-        <div class="card" id="privacy-disclaimer-card">
-  <h3>Privacy & Disclaimer</h3>
-  <p style="font-size: 0.8rem; color: var(--text-muted); line-height: 1.5; margin-bottom: 10px;">
-    <strong>Informational Only:</strong> Market prices, dividend dates/estimates, simulated price charts, and corporate disclosures are for tracking and informational purposes only and do not constitute licensed financial, investment, or legal advice.
-  </p>
-  <p style="font-size: 0.8rem; color: var(--text-muted); line-height: 1.5; margin-bottom: 10px;">
-    <strong>Trades & Personal Data:</strong> This app does not execute trades directly. Buy/sell order emails open in your mail client for you to send to your broker. Client name, CSD/client reference, and phone number may be saved locally on your device (`localStorage`) for convenience, and portfolio holdings sync to your Supabase account when signed in.
-  </p>
-  <div style="display: flex; gap: 8px; flex-wrap: wrap;">
-    <button type="button" class="btn-outline" onclick="clearSavedTradeProfile()">Clear Saved Trade Details</button>
-  </div>
-</div>
-
+    <script src="app.js?v=20261207-1"></script>
 </body>
 </html>
