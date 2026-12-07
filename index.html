@@ -398,5 +398,18 @@
     <script src="https://cdn.jsdelivr.net/npm/chartjs-plugin-datalabels@2"></script>
     <script src="app.js?v=20261206-4"></script>
     <script src="updachart-container"6-4"></script>
+        <div class="card" id="privacy-disclaimer-card">
+  <h3>Privacy & Disclaimer</h3>
+  <p style="font-size: 0.8rem; color: var(--text-muted); line-height: 1.5; margin-bottom: 10px;">
+    <strong>Informational Only:</strong> Market prices, dividend dates/estimates, simulated price charts, and corporate disclosures are for tracking and informational purposes only and do not constitute licensed financial, investment, or legal advice.
+  </p>
+  <p style="font-size: 0.8rem; color: var(--text-muted); line-height: 1.5; margin-bottom: 10px;">
+    <strong>Trades & Personal Data:</strong> This app does not execute trades directly. Buy/sell order emails open in your mail client for you to send to your broker. Client name, CSD/client reference, and phone number may be saved locally on your device (`localStorage`) for convenience, and portfolio holdings sync to your Supabase account when signed in.
+  </p>
+  <div style="display: flex; gap: 8px; flex-wrap: wrap;">
+    <button type="button" class="btn-outline" onclick="clearSavedTradeProfile()">Clear Saved Trade Details</button>
+  </div>
+</div>
+
 </body>
 </html>
