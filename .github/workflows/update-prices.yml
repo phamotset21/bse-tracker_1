@@ -6,10 +6,16 @@ on:
     - cron: '0 * * * *' # Runs every hour
   workflow_dispatch: # Allows manual triggers
 
+concurrency:
+  group: update-prices-and-news
+  cancel-in-progress: true
+
 jobs:
   update-prices-and-news:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 15
+    env:
+      PYTHONUNBUFFERED: "1"
     steps:
       - name: Checkout Repository
         uses: actions/checkout@v4
@@ -18,12 +24,25 @@ jobs:
         uses: actions/setup-python@v5
         with:
           python-version: '3.10'
+          cache: 'pip'
 
-      - name: Install Dependencies
+      - name: Cache Playwright Browsers
+        id: playwright-cache
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-chromium-v1
+
+      - name: Install Python Dependencies
+        run: pip install --disable-pip-version-check requests playwright pypdf
+
+      - name: Install Playwright Chromium
         run: |
-          pip install requests playwright pypdf
-          playwright install chromium
-          playwright install-deps
+          if [ "${{ steps.playwright-cache.outputs.cache-hit }}" != "true" ]; then
+            playwright install --with-deps chromium
+          else
+            playwright install chromium
+          fi
 
       - name: Fetch Data and Push to Supabase
         env:
@@ -33,13 +52,18 @@ jobs:
         run: |
           python - <<'PY'
           import io
+          import logging
           import math
           import os
           import re
           import sys
+          import warnings
           import requests
           from pypdf import PdfReader
           from playwright.sync_api import sync_playwright
+
+          warnings.filterwarnings("ignore")
+          logging.getLogger("pypdf").setLevel(logging.ERROR)
 
           SUPABASE_URL = os.environ['SUPABASE_URL'].rstrip('/')
           SUPABASE_KEY = os.environ['SUPABASE_KEY']
@@ -115,7 +139,7 @@ jobs:
 
           def extract_ticker_from_pdf_bytes(pdf_bytes: bytes) -> str | None:
               try:
-                  reader = PdfReader(io.BytesIO(pdf_bytes))
+                  reader = PdfReader(io.BytesIO(pdf_bytes), strict=False)
                   first_page_text = (reader.pages[0].extract_text() or "") if reader.pages else ""
                   header_sample = "\n".join(first_page_text.splitlines()[:25]).upper()
 
@@ -130,7 +154,7 @@ jobs:
               if not pdf_url or ".pdf" not in pdf_url.lower():
                   return None
               try:
-                  resp = requests.get(pdf_url, headers={"User-Agent": "Mozilla/5.0"}, timeout=15)
+                  resp = requests.get(pdf_url, headers={"User-Agent": "Mozilla/5.0"}, timeout=10)
                   resp.raise_for_status()
                   if resp.content:
                       return extract_ticker_from_pdf_bytes(resp.content)
@@ -229,16 +253,16 @@ jobs:
               with sync_playwright() as p:
                   browser = p.chromium.launch(headless=True)
                   page = browser.new_page()
-                  page.set_default_timeout(25000)
+                  page.set_default_timeout(20000)
 
                   for target_url in target_urls:
                       try:
                           print(f"Checking {target_url}...")
                           page.goto(target_url, wait_until="domcontentloaded")
                           try:
-                              page.wait_for_selector(r'text=/\d{4}-\d{2}-\d{2}/', timeout=12000)
+                              page.wait_for_selector(r'text=/\d{4}-\d{2}-\d{2}/', timeout=10000)
                           except Exception:
-                              page.wait_for_timeout(3000)
+                              page.wait_for_timeout(2500)
 
                           extracted = page.evaluate("""
                               () => {
@@ -280,6 +304,9 @@ jobs:
                   browser.close()
 
               deduped = {}
+              pdf_lookups = 0
+              max_pdf_lookups = 25
+
               for item in news_items:
                   pdf_url = (item.get('link') or '').strip()
                   if not pdf_url:
@@ -292,7 +319,8 @@ jobs:
                           matched_ticker = canonicalize_ticker(sym)
                           break
 
-                  if not matched_ticker:
+                  if not matched_ticker and pdf_lookups < max_pdf_lookups:
+                      pdf_lookups += 1
                       matched_ticker = fetch_pdf_ticker(pdf_url)
 
                   safe_ticker = matched_ticker if (matched_ticker and matched_ticker in valid_tickers) else None
