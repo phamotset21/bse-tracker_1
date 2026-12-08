@@ -76,7 +76,13 @@ jobs:
           }
 
           errors = []
-          valid_tickers = set()
+          db_tickers = set()
+
+          BLOCKED_SYMBOLS = {
+              "BSE", "ANNOUNCEMENT", "ANNOUNCEMENTS", "NOTICE", "NOTICES",
+              "CAUTIONARY", "DIVIDEND", "DIVIDENDS", "RESULTS", "REPORT",
+              "REPORTS", "SENS", "XNEWS", "NEWS", "PDF", "ALL", "MARKET"
+          }
 
           # Map Mansa API tickers to canonical BSE tickers to prevent duplicates
           api_to_bse = {
@@ -109,18 +115,27 @@ jobs:
               if not sym:
                   return None
               clean = re.sub(r"\s+", " ", str(sym).strip().upper())
-              if not clean or clean == "BSE":
+              if not clean or clean in BLOCKED_SYMBOLS:
                   return None
-              return api_to_bse.get(clean, clean)
+              mapped = api_to_bse.get(clean, clean)
+              if not mapped or mapped in BLOCKED_SYMBOLS:
+                  return None
+              # Reject obvious headline/sentence strings masquerading as tickers
+              if len(mapped) > 20 or not re.fullmatch(r"[A-Z0-9 .\-]+", mapped):
+                  return None
+              return mapped
 
-          def to_clean_float(val) -> float | None:
+          def to_clean_price(val) -> float | None:
               if val is None or isinstance(val, bool):
                   return None
               try:
                   num = float(val)
                   if math.isnan(num) or math.isinf(num):
                       return None
-                  return num
+                  # Fits numeric(10, 4) safely (< 1,000,000) and avoids bogus non-positive prices
+                  if num <= 0 or abs(num) >= 1_000_000:
+                      return None
+                  return round(num, 4)
               except (TypeError, ValueError):
                   return None
 
@@ -133,7 +148,7 @@ jobs:
                       for row in chunk:
                           single = requests.post(table_url, headers=headers, json=[row], timeout=15)
                           if not single.ok:
-                              print(f"Bad row for ticker={row.get('ticker')}: status={single.status_code}, body={single.text}")
+                              print(f"Bad row ({row.get('ticker') or row.get('pdf_url')}): status={single.status_code}, body={single.text}")
                   resp.raise_for_status()
 
           def extract_ticker_from_pdf_bytes(pdf_bytes: bytes) -> str | None:
@@ -185,12 +200,11 @@ jobs:
                   if not isinstance(s, dict):
                       continue
                   sym = canonicalize_ticker(s.get('ticker'))
-                  price_val = to_clean_float(s.get('price'))
+                  price_val = to_clean_price(s.get('price'))
                   if not sym or price_val is None:
                       continue
 
                   company_name = re.sub(r"\s+", " ", str(s.get('name') or sym).strip()) or sym
-                  valid_tickers.add(sym)
                   deduped_prices[sym] = {
                       "ticker": sym,
                       "company_name": company_name,
@@ -207,7 +221,7 @@ jobs:
               print("Price Sync Error:", e)
               errors.append(f"Prices: {e}")
 
-          # Fetch existing tickers from Supabase so foreign keys never fail
+          # Fetch tickers actually present in bse_tickers so FK checks are exact
           try:
               t_resp = requests.get(
                   f"{SUPABASE_URL}/rest/v1/bse_tickers?select=ticker",
@@ -216,11 +230,11 @@ jobs:
               )
               if t_resp.ok:
                   for row in t_resp.json():
-                      sym = canonicalize_ticker(row.get("ticker"))
-                      if sym:
-                          valid_tickers.add(sym)
+                      raw_t = str(row.get("ticker") or "").strip().upper()
+                      if raw_t:
+                          db_tickers.add(raw_t)
           except Exception as e:
-              print("Warning: could not fetch valid_tickers:", e)
+              print("Warning: could not fetch db_tickers:", e)
 
           # ==========================================
           # 2. SYNC NEWS
@@ -322,7 +336,7 @@ jobs:
                       pdf_lookups += 1
                       matched_ticker = fetch_pdf_ticker(pdf_url)
 
-                  safe_ticker = matched_ticker if (matched_ticker and matched_ticker in valid_tickers) else None
+                  safe_ticker = matched_ticker if (matched_ticker and matched_ticker in db_tickers) else None
 
                   deduped[pdf_url] = {
                       "ticker": safe_ticker,
