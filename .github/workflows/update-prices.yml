@@ -84,15 +84,18 @@ jobs:
               "REPORTS", "SENS", "XNEWS", "NEWS", "PDF", "ALL", "MARKET"
           }
 
-          # Map Mansa API tickers to canonical BSE tickers to prevent duplicates
+          # Map Mansa API tickers to canonical BSE tickers without merging STANCHART and STANBIC
           api_to_bse = {
               "BARC": "ABSA", "ANG": "ANGLO", "INV": "INVESTEC", "PRIM": "PRIMETIME",
               "OLYM": "OLYMPIA", "MIN": "MINERGY", "SEFA": "SEFALANA", "CHOP": "CHOPPIES",
-              "LETS": "LETSHEGO", "SCIL": "SEEDCO", "SHU": "SHUMBA", "STAN": "STANCHART",
-              "SBBL": "STANBIC", "SBBL-EQO": "STANBIC",
+              "LETS": "LETSHEGO", "SCIL": "SEEDCO", "SHU": "SHUMBA",
+              "STAN": "STANCHART", "STANCHART": "STANCHART",
+              "STANBIC": "STANBIC", "SBBL": "STANBIC", "SBBL-EQO": "STANBIC",
+              "ADF": "ADF",
+              "CA-SALES": "CA SALES", "CASALES": "CA SALES", "CA SALES": "CA SALES",
               "LUCA": "LUC", "NEWG": "NEWGOLD",
               "NGPL": "NEWPALLADIUM", "NGPT": "NEWPLATINUM",
-              "CA-SALES": "CA SALES", "ENGE": "ENGEN", "TURN": "TURNSTAR",
+              "ENGE": "ENGEN", "TURN": "TURNSTAR",
               "RDC": "RDCP"
           }
 
@@ -109,6 +112,8 @@ jobs:
               r"\bLUCARA\b": "LUC",
               r"\bSTANBIC\b|\bSBBL\b": "STANBIC",
               r"\bSTANDARD\s+CHARTERED\b|\bSTANCHART\b": "STANCHART",
+              r"\bADF\b": "ADF",
+              r"\bCA\s*SALES\b|\bCA-SALES\b": "CA SALES",
           }
 
           def canonicalize_ticker(sym: str | None) -> str | None:
@@ -120,7 +125,6 @@ jobs:
               mapped = api_to_bse.get(clean, clean)
               if not mapped or mapped in BLOCKED_SYMBOLS:
                   return None
-              # Reject obvious headline/sentence strings masquerading as tickers
               if len(mapped) > 20 or not re.fullmatch(r"[A-Z0-9 .\-]+", mapped):
                   return None
               return mapped
@@ -132,7 +136,6 @@ jobs:
                   num = float(val)
                   if math.isnan(num) or math.isinf(num):
                       return None
-                  # Fits numeric(10, 4) safely (< 1,000,000) and avoids bogus non-positive prices
                   if num <= 0 or abs(num) >= 1_000_000:
                       return None
                   return round(num, 4)
@@ -245,15 +248,19 @@ jobs:
               "BBS BANK": "BBS", "BBS": "BBS", "FNBB": "FNBB", "FIRST NATIONAL BANK": "FNBB",
               "ABSA": "ABSA", "BARCLAYS": "ABSA", "BTCL": "BTCL", "BOTSWANA TELECOMMUNICATIONS": "BTCL",
               "TURNSTAR": "TURNSTAR", "SECHABA": "SECHABA", "SEFALANA": "SEFALANA", "LETSHEGO": "LETSHEGO",
-              "CHOPPIES": "CHOPPIES", "STANBIC": "STANBIC", "SBBL": "STANBIC",
+              "CHOPPIES": "CHOPPIES",
+              "STANBIC": "STANBIC", "SBBL": "STANBIC",
+              "STANCHART": "STANCHART", "STANDARD CHARTERED": "STANCHART",
+              "ADF": "ADF",
+              "CA SALES": "CA SALES", "CA-SALES": "CA SALES",
               "BIHL": "BIHL", "BOTSWANA INSURANCE": "BIHL",
               "NAP": "NAP", "NEW AFRICAN PROPERTIES": "NAP", "RDC": "RDCP", "RDC PROPERTIES": "RDCP",
               "ENGEN": "ENGEN", "MINERGY": "MINERGY", "BOTALA": "BOTALA", "SHUMBA": "SHUMBA",
               "TLOU": "TLOU", "TLOU ENERGY": "TLOU", "CHOBE": "CHOBE", "CHOBE HOLDINGS": "CHOBE",
               "CRESTA": "CRESTA", "G4S": "G4S", "LETLOLE": "LETLOLE", "PRIMETIME": "PRIMETIME",
-              "ACCESS": "ACCESS", "ACCESS BANK": "ACCESS", "SEEDCO": "SEEDCO", "STANCHART": "STANCHART",
-              "STANDARD CHARTERED": "STANCHART", "OLYMPIA": "OLYMPIA", "LUCARA": "LUC", "INVESTEC": "INVESTEC",
-              "ANGLO": "ANGLO", "CA SALES": "CA SALES", "GAIA": "GAIA"
+              "ACCESS": "ACCESS", "ACCESS BANK": "ACCESS", "SEEDCO": "SEEDCO",
+              "OLYMPIA": "OLYMPIA", "LUCARA": "LUC", "INVESTEC": "INVESTEC",
+              "ANGLO": "ANGLO", "GAIA": "GAIA"
           }
 
           target_urls = [
