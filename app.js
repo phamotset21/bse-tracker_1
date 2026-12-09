@@ -663,6 +663,47 @@ window.shareBseTrackerApp = async function() {
     }
 };
 
+// --- INTELLIGENT NEWS COMPANY EXTRACTION ---
+function inferCompanyFromNews(n) {
+    let sym = (n.ticker || '').trim().toUpperCase();
+    // 1. If DB has a real ticker, use it
+    if (sym && sym !== 'BSE' && sym !== 'N/A' && sym !== 'UNKNOWN') {
+        return normalizeTicker(sym);
+    }
+
+    // 2. Try to extract from the PDF/Article URL (e.g., /FNBB_Notice.pdf)
+    const link = n.pdf_url || n.link || '';
+    const urlMatch = link.match(/[\/=?]([A-Z]{3,6})[-_]/i) || link.match(/\/([A-Z]{2,5})\//);
+    if (urlMatch && urlMatch[1]) {
+        const possibleSym = urlMatch[1].toUpperCase();
+        if (isValidBseTicker(possibleSym)) return normalizeTicker(possibleSym);
+    }
+
+    // 3. Scan the title for known company names or tickers
+    const title = (n.raw_headline || n.title || '').toUpperCase();
+    
+    // Check against known aliases/names
+    for (const stock of STOCKS) {
+        if (title.includes(stock.symbol) || (stock.name && title.includes(stock.name.toUpperCase()))) {
+            return normalizeTicker(stock.symbol);
+        }
+    }
+    
+    // Check against aliases
+    for (const [alias, ticker] of Object.entries(TICKER_ALIASES)) {
+        if (title.includes(alias)) return ticker;
+    }
+
+    // 4. If the first word is an acronym (2-5 letters), it's likely the ticker
+    const firstWord = title.split(' ')[0].replace(/[^A-Z]/g, '');
+    if (firstWord.length >= 3 && firstWord.length <= 5) {
+        if (isValidBseTicker(firstWord)) return normalizeTicker(firstWord);
+    }
+
+    // 5. Ultimate fallback: Use "MARKET" instead of "BSE" for general announcements
+    return "MARKET";
+}
+
 
 // --- DATA FETCHING ---
 window.fetchLiveMarketData = async function(manual = false) {
@@ -678,7 +719,7 @@ window.fetchLiveMarketData = async function(manual = false) {
     let syncedTickers = 0;
     let syncedNews = 0;
 
-    // 1. Fetch Live Prices from bse_tickers while preserving dividend schedules & auto-adding new listings
+    // 1. Fetch Live Prices
     try {
         const { data: tickers, error } = await supabaseClient
             .from('bse_tickers')
@@ -715,7 +756,6 @@ window.fetchLiveMarketData = async function(manual = false) {
                         ? Number(t.annual_dividend_yield) / 100
                         : (ref ? ref.divYield : 0);
 
-                    // FIXED: Use FORCED_NAMES to correct mixed-up names from DB
                     const finalName = FORCED_NAMES[sym] || t.company_name || (ref ? ref.name : sym);
 
                     const existing = mergedMap.get(sym);
@@ -770,10 +810,11 @@ window.fetchLiveMarketData = async function(manual = false) {
             const cleaned = news
                 .filter(n => (n.raw_headline || n.title || '').trim().toLowerCase() !== 'skip to main content')
                 .map(n => {
-                    const rawSym = (n.ticker || '').trim().toUpperCase();
-                    const normSym = rawSym && rawSym !== 'BSE' ? normalizeTicker(rawSym) : 'BSE';
+                    // Use the intelligent inference function here
+                    const inferredSym = inferCompanyFromNews(n);
+                    
                     return {
-                        symbol: normSym || 'BSE',
+                        symbol: inferredSym,
                         title: n.raw_headline || n.title || 'BSE Market Disclosure',
                         date: n.published_at ? new Date(n.published_at).toISOString().split('T')[0] : '',
                         summary: n.ai_summary || n.raw_headline || n.title || "Click to view the official BSE disclosure document.",
@@ -845,7 +886,6 @@ function getStockMeta(sym) {
 }
 
 function getBseDividendStatus(exDateStr, payDateStr) {
-    // Current date in Botswana (CAT, UTC+2) as YYYY-MM-DD
     const catDate = new Date(Date.now() + 2 * 60 * 60 * 1000).toISOString().slice(0, 10);
 
     if (payDateStr && payDateStr !== '-' && catDate >= payDateStr) {
@@ -1666,13 +1706,21 @@ function renderPinnedNews() {
 
     sortedNews.forEach(n => {
         const rawSym = (n.symbol || '').trim().toUpperCase();
-        const displaySym = rawSym && rawSym !== 'BSE' ? normalizeTicker(rawSym) : 'BSE';
-        const isOwned = displaySym !== 'BSE' && holdingSymbols.includes(displaySym);
+        // Check if it's a market/general announcement
+        const isMarket = rawSym === 'BSE' || rawSym === 'MARKET';
+        const displaySym = isMarket ? 'MARKET' : normalizeTicker(rawSym);
+        const isOwned = !isMarket && holdingSymbols.includes(displaySym);
+        
+        // Style the Market tag differently from stock tags
+        const tagStyle = isMarket 
+            ? 'background: rgba(148, 163, 184, 0.15); color: #94a3b8; border: 1px solid rgba(148, 163, 184, 0.3);' 
+            : 'background: var(--accent-glow); color: var(--accent-orange);';
+            
         const item = document.createElement('div');
         item.className = 'news-item';
         item.innerHTML = `
             <div style="display:flex; justify-content:space-between; align-items:center;">
-                <span class="news-tag">${displaySym}</span>
+                <span class="news-tag" style="${tagStyle}">${displaySym}</span>
                 ${isOwned ? '<span style="font-size:0.65rem; background:var(--accent-glow); color:var(--accent-orange); padding:2px 6px; border-radius:4px; font-weight:bold;">PORTFOLIO</span>' : ''}
             </div>
             <div><a href="${n.link || '#'}" target="_blank" class="news-link"><strong>${n.title || 'Market Update'} ↗</strong></a></div>
