@@ -32,13 +32,15 @@ try {
     Chart.register(ChartDataLabels);
 } catch (e) { console.warn("Chart.js missing"); }
 
+// --- FIXED TICKER ALIASES ---
 const TICKER_ALIASES = {
     "TURN": "TURNSTAR",
     "LUCARA": "LUC",
     "LUCA": "LUC",
     "RDC": "RDCP",
-    "STANBIC": "STANCHART",
-    "STAN": "STANCHART",
+    "STANBIC": "STANBIC",
+    "STAN": "STANCHART", 
+    "ADFB": "ADBF", // Fixes the duplicate
     "BOTA": "BOTALA",
     "ENGE": "ENGEN",
     "INV": "INVESTEC",
@@ -50,6 +52,14 @@ const TICKER_ALIASES = {
     "SCIL": "SEEDCO",
     "SEFA": "SEFALANA",
     "SHU": "SHUMBA"
+};
+
+// --- FORCED COMPANY NAMES ---
+const FORCED_NAMES = {
+    "STANCHART": "Standard Chartered Bank Botswana",
+    "STANBIC": "Stanbic Bank Botswana",
+    "ADBF": "ADBFUND",
+    "ABSA": "ABSA Bank Botswana Limited"
 };
 
 const NON_BSE_EXCLUSIONS = new Set([
@@ -69,7 +79,6 @@ function isValidBseTicker(sym) {
     const clean = normalizeTicker(sym);
     if (!clean) return false;
     if (NON_BSE_EXCLUSIONS.has(clean)) return false;
-    // Exclude debt/bond codes (e.g., BW007, BBS005) while allowing ETFs
     if (/^[A-Z]{2,5}\d{2,}$/.test(clean) && !clean.endsWith("-ETF")) return false;
     return true;
 }
@@ -108,7 +117,7 @@ const STOCKS = [
     { symbol: "LUC", name: "Lucara Diamond Corp", type: "Foreign Equity", price: 1.70, divYield: 0.000, divAmount: 0, divDate: "-", exDate: "-", recordDate: "-", payDate: "-", payMonth: -1 },
     { symbol: "SHUMBA", name: "Shumba Energy Limited", type: "Foreign Equity", price: 0.81, divYield: 0.000, divAmount: 0, divDate: "-", exDate: "-", recordDate: "-", payDate: "-", payMonth: -1 },
     { symbol: "TLOU", name: "Tlou Energy Limited", type: "Foreign Equity", price: 0.50, divYield: 0.000, divAmount: 0, divDate: "-", exDate: "-", recordDate: "-", payDate: "-", payMonth: -1 },
-    { symbol: "ADFB", name: "ADBFUND", type: "ETF", price: 102.53, divYield: 0.070, divAmount: 7.1771, divDate: "2025-07-24", exDate: "2026-07-08", recordDate: "2026-07-10", payDate: "2026-07-24", payMonth: 6 },
+    { symbol: "ADBF", name: "ADBFUND", type: "ETF", price: 102.53, divYield: 0.070, divAmount: 7.1771, divDate: "2025-07-24", exDate: "2026-07-08", recordDate: "2026-07-10", payDate: "2026-07-24", payMonth: 6 },
     { symbol: "NEWGOLD", name: "NewGold ETF", type: "ETF", price: 507.74, divYield: 0.000, divAmount: 0, divDate: "-", exDate: "-", recordDate: "-", payDate: "-", payMonth: -1 },
     { symbol: "NEWPALLADIUM", name: "NewPalladium ETF", type: "ETF", price: 179.77, divYield: 0.000, divAmount: 0, divDate: "-", exDate: "-", recordDate: "-", payDate: "-", payMonth: -1 },
     { symbol: "NEWPLATINUM", name: "NewPlatinum ETF", type: "ETF", price: 145.20, divYield: 0.000, divAmount: 0, divDate: "-", exDate: "-", recordDate: "-", payDate: "-", payMonth: -1 },
@@ -706,11 +715,14 @@ window.fetchLiveMarketData = async function(manual = false) {
                         ? Number(t.annual_dividend_yield) / 100
                         : (ref ? ref.divYield : 0);
 
+                    // FIXED: Use FORCED_NAMES to correct mixed-up names from DB
+                    const finalName = FORCED_NAMES[sym] || t.company_name || (ref ? ref.name : sym);
+
                     const existing = mergedMap.get(sym);
                     if (!existing || (existing.price === 0 && price > 0)) {
                         mergedMap.set(sym, {
                             symbol: sym,
-                            name: t.company_name || (ref ? ref.name : sym),
+                            name: finalName,
                             type: t.board || (ref ? ref.type : "Domestic Equity"),
                             price: price,
                             divYield: divYield,
@@ -863,7 +875,7 @@ function getBseDividendStatus(exDateStr, payDateStr) {
 // --- MINI SPARKLINE & SIMULATED PRICE HISTORY ENGINE ---
 const SIM_TICKER_PROFILES = {
     "ANGLO":    { vol: 0.032, stepSize: 0.05,  trend: 0.04  },
-    "ADFB":     { vol: 0.018, stepSize: 0.05,  trend: 0.015 },
+    "ADBF":     { vol: 0.018, stepSize: 0.05,  trend: 0.015 },
     "BIHL":     { vol: 0.016, stepSize: 0.02,  trend: 0.025 },
     "ABSA":     { vol: 0.014, stepSize: 0.01,  trend: 0.02  },
     "FNBB":     { vol: 0.014, stepSize: 0.01,  trend: 0.03  },
