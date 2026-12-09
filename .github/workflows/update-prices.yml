@@ -91,7 +91,7 @@ jobs:
               "LETS": "LETSHEGO", "SCIL": "SEEDCO", "SHU": "SHUMBA",
               "STAN": "STANCHART", 
               "STANBIC": "STANBIC", "SBBL": "STANBIC", "SBBL-EQO": "STANBIC",
-              "ADF": "ADBF", "ADFB": "ADBF", # Fixes the ADBF duplicate
+              "ADF": "ADBF", "ADFB": "ADBF", 
               "CA-SALES": "CA SALES", "CASALES": "CA SALES", "CA SALES": "CA SALES",
               "LUCA": "LUC", "NEWG": "NEWGOLD",
               "NGPL": "NEWPALLADIUM", "NGPT": "NEWPLATINUM",
@@ -107,21 +107,43 @@ jobs:
               "ABSA": "ABSA Bank Botswana Limited"
           }
 
+          # UNIFIED MASTER DICTIONARY: Used for both HTML text and PDF text parsing
           COMPANY_TO_TICKER = {
+              r"\bACCESS\s+BANK(\s+BOTSWANA)?(\s+LIMITED)?\b|\bACCESS\b": "ACCESS",
               r"\bBBS\s+BANK(\s+LIMITED)?\b|\bBBS\b": "BBS",
-              r"\bINVESTEC\b": "INVESTEC",
+              r"\bBOTSWANA\s+INSURANCE\s+HOLDINGS(\s+LIMITED)?\b|\bBIHL\b": "BIHL",
+              r"\bBOTSWANA\s+TELECOMMUNICATIONS(\s+CORPORATION)?(\s+LIMITED)?\b|\bBTCL\b": "BTCL",
+              r"\bCHOBE\s+HOLDINGS(\s+LIMITED)?\b|\bCHOBE\b": "CHOBE",
+              r"\bCHOPPIES(\s+ENTERPRISES)?(\s+LIMITED)?\b|\bCHOPPIES\b": "CHOPPIES",
+              r"\bCRESTA\s+MARAKANELO(\s+LIMITED)?\b|\bCRESTA\b": "CRESTA",
+              r"\bENGEN\s+BOTSWANA(\s+LIMITED)?\b|\bENGEN\b": "ENGEN",
               r"\bFIRST\s+NATIONAL\s+BANK\s+OF\s+BOTSWANA\b|\bFNBB\b": "FNBB",
-              r"\bTLOU\s+ENERGY\b|\bTLOU\b": "TLOU",
-              r"\bTURNSTAR\b": "TURNSTAR",
-              r"\bLETSHEGO\b": "LETSHEGO",
-              r"\bBOTSWANA\s+TELECOMMUNICATIONS\b|\bBTCL\b": "BTCL",
-              r"\bSECHABA\b": "SECHABA",
-              r"\bBIHL\b": "BIHL",
-              r"\bLUCARA\b": "LUC",
-              r"\bSTANBIC\b|\bSBBL\b": "STANBIC",
-              r"\bSTANDARD\s+CHARTERED\b|\bSTANCHART\b": "STANCHART",
-              r"\bADF\b|\bADBF\b": "ADBF",
-              r"\bCA\s*SALES\b|\bCA-SALES\b": "CA SALES",
+              r"\bTHE\s+FAR\s+PROPERTY\s+COMPANY(\s+LIMITED)?\b|\bFPC\b": "FPC",
+              r"\bG4S\s+BOTSWANA(\s+LIMITED)?\b|\bG4S\b": "G4S",
+              r"\bLETLOLE\s+LA\s+RONA(\s+LIMITED)?\b|\bLETLOLE\b": "LETLOLE",
+              r"\bLETSHEGO(\s+HOLDINGS)?(\s+LIMITED)?\b|\bLETSHEGO\b": "LETSHEGO",
+              r"\bMINERGY(\s+LIMITED)?\b|\bMINERGY\b": "MINERGY",
+              r"\bNEW\s+AFRICAN\s+PROPERTIES(\s+LIMITED)?\b|\bNAP\b": "NAP",
+              r"\bOLYMPIA\s+CAPITAL(\s+CORPORATION)?(\s+BOTSWANA)?(\s+LIMITED)?\b|\bOLYMPIA\b": "OLYMPIA",
+              r"\bPRIMETIME\s+PROPERTY(\s+HOLDINGS)?(\s+LIMITED)?\b|\bPRIMETIME\b": "PRIMETIME",
+              r"\bRDC\s+PROPERTIES(\s+LIMITED)?\b|\bRDCP\b": "RDCP",
+              r"\bSECHABA(\s+BREWERY)?(\s+HOLDINGS)?(\s+LIMITED)?\b|\bSECHABA\b": "SECHABA",
+              r"\bSEED\s+CO(\s+INTERNATIONAL)?(\s+LIMITED)?\b|\bSEEDCO\b": "SEEDCO",
+              r"\bSEFALANA(\s+HOLDING)?(\s+COMPANY)?(\s+LIMITED)?\b|\bSEFALANA\b": "SEFALANA",
+              r"\bSTANDARD\s+CHARTERED(\s+BANK)?(\s+BOTSWANA)?(\s+LIMITED)?\b|\bSTANCHART\b": "STANCHART",
+              r"\bSTANBIC(\s+BANK)?(\s+BOTSWANA)?(\s+LIMITED)?\b|\bSBBL\b": "STANBIC",
+              r"\bTURNSTAR(\s+HOLDINGS)?(\s+LIMITED)?\b|\bTURNSTAR\b": "TURNSTAR",
+              r"\bABSA(\s+BANK)?(\s+BOTSWANA)?(\s+LIMITED)?\b|\bBARCLAYS\b": "ABSA",
+              r"\bANGLO\s+AMERICAN(\s+PLC)?\b|\bANGLO\b": "ANGLO",
+              r"\bBOTSWANA\s+MINERALS(\s+PLC)?\b|\bBMIN-EQO\b": "BMIN-EQO",
+              r"\bBOTALA\s+ENERGY(\s+LIMITED)?\b|\bBOTALA\b": "BOTALA",
+              r"\bCA\s+SALES(\s+HOLDINGS)?(\s+LIMITED)?\b|\bCA-SALES\b": "CA SALES",
+              r"\bGAIA\s+RENEWABLES(\s+1)?(\s+LIMITED)?\b|\bGAIA\b": "GAIA",
+              r"\bINVESTEC(\s+LIMITED)?\b|\bINVESTEC\b": "INVESTEC",
+              r"\bLUCARA\s+DIAMOND(\s+CORP)?\b|\bLUC\b": "LUC",
+              r"\bSHUMBA\s+ENERGY(\s+LIMITED)?\b|\bSHUMBA\b": "SHUMBA",
+              r"\bTLOU\s+ENERGY(\s+LIMITED)?\b|\bTLOU\b": "TLOU",
+              r"\bADF\b|\bADBF\b": "ADBF"
           }
 
           def canonicalize_ticker(sym: str | None) -> str | None:
@@ -166,7 +188,8 @@ jobs:
               try:
                   reader = PdfReader(io.BytesIO(pdf_bytes), strict=False)
                   first_page_text = (reader.pages[0].extract_text() or "") if reader.pages else ""
-                  header_sample = "\n".join(first_page_text.splitlines()[:25]).upper()
+                  # Increase header sample to 30 lines to catch company names lower on the letterhead
+                  header_sample = "\n".join(first_page_text.splitlines()[:30]).upper()
 
                   for pattern, sym in COMPANY_TO_TICKER.items():
                       if re.search(pattern, header_sample):
@@ -179,7 +202,7 @@ jobs:
               if not pdf_url or ".pdf" not in pdf_url.lower():
                   return None
               try:
-                  resp = requests.get(pdf_url, headers={"User-Agent": "Mozilla/5.0"}, timeout=10)
+                  resp = requests.get(pdf_url, headers={"User-Agent": "Mozilla/5.0"}, timeout=15)
                   resp.raise_for_status()
                   if resp.content:
                       return extract_ticker_from_pdf_bytes(resp.content)
@@ -211,7 +234,6 @@ jobs:
                   if not sym or price_val is None:
                       continue
 
-                  # Use forced name if we have one, otherwise use API name
                   company_name = forced_names.get(sym, re.sub(r"\s+", " ", str(s.get('name') or sym).strip()) or sym)
                   
                   deduped_prices[sym] = {
@@ -245,25 +267,6 @@ jobs:
           # 2. SYNC NEWS
           # ==========================================
           print("\nStarting News Sync...")
-
-          ticker_map = {
-              "BBS BANK": "BBS", "BBS": "BBS", "FNBB": "FNBB", "FIRST NATIONAL BANK": "FNBB",
-              "ABSA": "ABSA", "BARCLAYS": "ABSA", "BTCL": "BTCL", "BOTSWANA TELECOMMUNICATIONS": "BTCL",
-              "TURNSTAR": "TURNSTAR", "SECHABA": "SECHABA", "SEFALANA": "SEFALANA", "LETSHEGO": "LETSHEGO",
-              "CHOPPIES": "CHOPPIES",
-              "STANBIC": "STANBIC", "SBBL": "STANBIC",
-              "STANCHART": "STANCHART", "STANDARD CHARTERED": "STANCHART",
-              "ADF": "ADBF", "ADBF": "ADBF",
-              "CA SALES": "CA SALES", "CA-SALES": "CA SALES",
-              "BIHL": "BIHL", "BOTSWANA INSURANCE": "BIHL",
-              "NAP": "NAP", "NEW AFRICAN PROPERTIES": "NAP", "RDC": "RDCP", "RDC PROPERTIES": "RDCP",
-              "ENGEN": "ENGEN", "MINERGY": "MINERGY", "BOTALA": "BOTALA", "SHUMBA": "SHUMBA",
-              "TLOU": "TLOU", "TLOU ENERGY": "TLOU", "CHOBE": "CHOBE", "CHOBE HOLDINGS": "CHOBE",
-              "CRESTA": "CRESTA", "G4S": "G4S", "LETLOLE": "LETLOLE", "PRIMETIME": "PRIMETIME",
-              "ACCESS": "ACCESS", "ACCESS BANK": "ACCESS", "SEEDCO": "SEEDCO",
-              "OLYMPIA": "OLYMPIA", "LUCARA": "LUC", "INVESTEC": "INVESTEC",
-              "ANGLO": "ANGLO", "GAIA": "GAIA"
-          }
 
           target_urls = ["https://www.bse.co.bw/company-disclosures/", "https://www.bse.co.bw/xnews/"]
 
@@ -319,23 +322,28 @@ jobs:
 
               deduped = {}
               pdf_lookups = 0
-              max_pdf_lookups = 25
+              # Increased limit to ensure we check enough PDFs per run
+              max_pdf_lookups = 100 
 
               for item in news_items:
                   pdf_url = (item.get('link') or '').strip()
                   if not pdf_url: continue
 
                   matched_ticker = None
+                  
+                  # 1. First, try to match against the row text (Title + Date + surrounding text)
                   combined = (item.get('combined_text') or '').upper()
-                  for key, sym in ticker_map.items():
-                      if re.search(rf'\b{re.escape(key)}\b', combined):
+                  for pattern, sym in COMPANY_TO_TICKER.items():
+                      if re.search(pattern, combined):
                           matched_ticker = canonicalize_ticker(sym)
                           break
 
+                  # 2. If row text doesn't match, fetch the PDF and read the text inside
                   if not matched_ticker and pdf_lookups < max_pdf_lookups:
                       pdf_lookups += 1
                       matched_ticker = fetch_pdf_ticker(pdf_url)
 
+                  # 3. Ensure ticker exists in DB (prevents Foreign Key errors)
                   safe_ticker = matched_ticker if (matched_ticker and matched_ticker in db_tickers) else None
 
                   deduped[pdf_url] = {
