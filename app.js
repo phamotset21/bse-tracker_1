@@ -666,44 +666,63 @@ window.shareBseTrackerApp = async function() {
 // --- INTELLIGENT NEWS COMPANY EXTRACTION ---
 function inferCompanyFromNews(n) {
     let sym = (n.ticker || '').trim().toUpperCase();
+    
     // 1. If DB has a real ticker, use it
-    if (sym && sym !== 'BSE' && sym !== 'N/A' && sym !== 'UNKNOWN') {
+    if (sym && sym !== 'BSE' && sym !== 'N/A' && sym !== 'UNKNOWN' && isValidBseTicker(sym)) {
         return normalizeTicker(sym);
     }
 
-    // 2. Try to extract from the PDF/Article URL (e.g., /FNBB_Notice.pdf)
-    const link = n.pdf_url || n.link || '';
-    const urlMatch = link.match(/[\/=?]([A-Z]{3,6})[-_]/i) || link.match(/\/([A-Z]{2,5})\//);
-    if (urlMatch && urlMatch[1]) {
-        const possibleSym = urlMatch[1].toUpperCase();
-        if (isValidBseTicker(possibleSym)) return normalizeTicker(possibleSym);
-    }
-
-    // 3. Scan the title for known company names or tickers
+    // Get all the text fields we can search through
+    const link = (n.pdf_url || n.link || '').toLowerCase();
     const title = (n.raw_headline || n.title || '').toUpperCase();
-    
-    // Check against known aliases/names
+    const summary = (n.ai_summary || '').toUpperCase();
+    const searchString = `${title} ${summary}`;
+
+    // 2. CHECK THE PDF URL (This is the secret weapon)
+    // BSE URLs often look like: .../Sefalana_Cautionary_Announcement.pdf
     for (const stock of STOCKS) {
-        if (title.includes(stock.symbol) || (stock.name && title.includes(stock.name.toUpperCase()))) {
-            return normalizeTicker(stock.symbol);
+        if (isValidBseTicker(stock.symbol)) {
+            const lowerSym = stock.symbol.toLowerCase();
+            const lowerName = stock.name.toLowerCase();
+            const firstNameWord = lowerName.split(' ')[0]; // e.g., "sefala" from "Sefalana Holding"
+            
+            // Check if URL contains the ticker (e.g., /fnbb_ or /fnbb-)
+            if (link.includes(`_${lowerSym}_`) || link.includes(`/${lowerSym}_`) || link.includes(`-${lowerSym}-`) || link.includes(`/${lowerSym}/`)) {
+                return normalizeTicker(stock.symbol);
+            }
+            
+            // Check if URL contains the first word of the company name (e.g., "sefala", "lucara")
+            if (firstNameWord.length > 3 && link.includes(firstNameWord)) {
+                return normalizeTicker(stock.symbol);
+            }
         }
     }
-    
-    // Check against aliases
-    for (const [alias, ticker] of Object.entries(TICKER_ALIASES)) {
-        if (title.includes(alias)) return ticker;
+
+    // 3. CHECK TITLE AND SUMMARY FOR COMPANY NAMES
+    // (e.g., If your AI summary says "Sefalana announces a...")
+    for (const stock of STOCKS) {
+        if (isValidBseTicker(stock.symbol)) {
+            const upperName = stock.name.toUpperCase();
+            if (searchString.includes(upperName) || searchString.includes(stock.symbol)) {
+                return normalizeTicker(stock.symbol);
+            }
+        }
     }
 
-    // 4. If the first word is an acronym (2-5 letters), it's likely the ticker
+    // 4. Check against known aliases (LUCARA, TURN, etc.)
+    for (const [alias, ticker] of Object.entries(TICKER_ALIASES)) {
+        if (searchString.includes(alias)) return ticker;
+    }
+
+    // 5. If the first word of the title is a 3-5 letter acronym, use it
     const firstWord = title.split(' ')[0].replace(/[^A-Z]/g, '');
     if (firstWord.length >= 3 && firstWord.length <= 5) {
         if (isValidBseTicker(firstWord)) return normalizeTicker(firstWord);
     }
 
-    // 5. Ultimate fallback: Use "MARKET" instead of "BSE" for general announcements
+    // 6. Ultimate fallback: Use "MARKET" for truly generic announcements
     return "MARKET";
 }
-
 
 // --- DATA FETCHING ---
 window.fetchLiveMarketData = async function(manual = false) {
