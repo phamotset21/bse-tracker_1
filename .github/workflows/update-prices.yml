@@ -84,19 +84,27 @@ jobs:
               "REPORTS", "SENS", "XNEWS", "NEWS", "PDF", "ALL", "MARKET"
           }
 
-          # Map Mansa API tickers to canonical BSE tickers without merging STANCHART and STANBIC
+          # Map Mansa API tickers to canonical BSE tickers
           api_to_bse = {
               "BARC": "ABSA", "ANG": "ANGLO", "INV": "INVESTEC", "PRIM": "PRIMETIME",
               "OLYM": "OLYMPIA", "MIN": "MINERGY", "SEFA": "SEFALANA", "CHOP": "CHOPPIES",
               "LETS": "LETSHEGO", "SCIL": "SEEDCO", "SHU": "SHUMBA",
-              "STAN": "STANCHART", "STANCHART": "STANCHART",
+              "STAN": "STANCHART", 
               "STANBIC": "STANBIC", "SBBL": "STANBIC", "SBBL-EQO": "STANBIC",
-              "ADF": "ADF",
+              "ADF": "ADBF", "ADFB": "ADBF", # Fixes the ADBF duplicate
               "CA-SALES": "CA SALES", "CASALES": "CA SALES", "CA SALES": "CA SALES",
               "LUCA": "LUC", "NEWG": "NEWGOLD",
               "NGPL": "NEWPALLADIUM", "NGPT": "NEWPLATINUM",
               "ENGE": "ENGEN", "TURN": "TURNSTAR",
               "RDC": "RDCP"
+          }
+
+          # Force correct names for companies where API provides mixed-up names
+          forced_names = {
+              "STANCHART": "Standard Chartered Bank Botswana",
+              "STANBIC": "Stanbic Bank Botswana",
+              "ADBF": "ADBFUND",
+              "ABSA": "ABSA Bank Botswana Limited"
           }
 
           COMPANY_TO_TICKER = {
@@ -112,7 +120,7 @@ jobs:
               r"\bLUCARA\b": "LUC",
               r"\bSTANBIC\b|\bSBBL\b": "STANBIC",
               r"\bSTANDARD\s+CHARTERED\b|\bSTANCHART\b": "STANCHART",
-              r"\bADF\b": "ADF",
+              r"\bADF\b|\bADBF\b": "ADBF",
               r"\bCA\s*SALES\b|\bCA-SALES\b": "CA SALES",
           }
 
@@ -187,11 +195,7 @@ jobs:
               url = "https://mansaapi.com/api/v1/markets/exchanges/BSE/stocks?limit=200"
               req = requests.get(
                   url,
-                  headers={
-                      'Authorization': f'Bearer {MANSA_API_KEY}',
-                      'Accept': 'application/json',
-                      'User-Agent': 'Mozilla/5.0'
-                  },
+                  headers={'Authorization': f'Bearer {MANSA_API_KEY}', 'Accept': 'application/json', 'User-Agent': 'Mozilla/5.0'},
                   timeout=20
               )
               req.raise_for_status()
@@ -207,7 +211,9 @@ jobs:
                   if not sym or price_val is None:
                       continue
 
-                  company_name = re.sub(r"\s+", " ", str(s.get('name') or sym).strip()) or sym
+                  # Use forced name if we have one, otherwise use API name
+                  company_name = forced_names.get(sym, re.sub(r"\s+", " ", str(s.get('name') or sym).strip()) or sym)
+                  
                   deduped_prices[sym] = {
                       "ticker": sym,
                       "company_name": company_name,
@@ -226,11 +232,7 @@ jobs:
 
           # Fetch tickers actually present in bse_tickers so FK checks are exact
           try:
-              t_resp = requests.get(
-                  f"{SUPABASE_URL}/rest/v1/bse_tickers?select=ticker",
-                  headers={"apikey": SUPABASE_KEY, "Authorization": f"Bearer {SUPABASE_KEY}"},
-                  timeout=15
-              )
+              t_resp = requests.get(f"{SUPABASE_URL}/rest/v1/bse_tickers?select=ticker", headers={"apikey": SUPABASE_KEY, "Authorization": f"Bearer {SUPABASE_KEY}"}, timeout=15)
               if t_resp.ok:
                   for row in t_resp.json():
                       raw_t = str(row.get("ticker") or "").strip().upper()
@@ -251,7 +253,7 @@ jobs:
               "CHOPPIES": "CHOPPIES",
               "STANBIC": "STANBIC", "SBBL": "STANBIC",
               "STANCHART": "STANCHART", "STANDARD CHARTERED": "STANCHART",
-              "ADF": "ADF",
+              "ADF": "ADBF", "ADBF": "ADBF",
               "CA SALES": "CA SALES", "CA-SALES": "CA SALES",
               "BIHL": "BIHL", "BOTSWANA INSURANCE": "BIHL",
               "NAP": "NAP", "NEW AFRICAN PROPERTIES": "NAP", "RDC": "RDCP", "RDC PROPERTIES": "RDCP",
@@ -263,10 +265,7 @@ jobs:
               "ANGLO": "ANGLO", "GAIA": "GAIA"
           }
 
-          target_urls = [
-              "https://www.bse.co.bw/company-disclosures/",
-              "https://www.bse.co.bw/xnews/"
-          ]
+          target_urls = ["https://www.bse.co.bw/company-disclosures/", "https://www.bse.co.bw/xnews/"]
 
           try:
               news_items = []
@@ -289,11 +288,9 @@ jobs:
                                   const results = [];
                                   const links = document.querySelectorAll('a');
                                   const junkKeywords = ['customer feedback', 'complaints form', 'daily market report', 'data products', 'application form'];
-
                                   links.forEach(link => {
                                       const text = (link.innerText || '').trim().replace(/\\s+/g, ' ');
                                       const href = link.href || '';
-
                                       if (text.length > 15 && !junkKeywords.some(k => text.toLowerCase().includes(k))) {
                                           if (href.includes('disclosure') || href.includes('.pdf') || href.includes('storage') || href.includes('xnews')) {
                                               let container = link.closest('tr') || link.closest('li') || link.closest('article') || link.parentElement?.parentElement;
@@ -302,10 +299,7 @@ jobs:
                                                   const dateMatch = rowText.match(/\\d{4}-\\d{2}-\\d{2}/);
                                                   if (dateMatch) {
                                                       results.push({
-                                                          title: text,
-                                                          link: href,
-                                                          date: dateMatch[0],
-                                                          combined_text: text + ' ' + rowText
+                                                          title: text, link: href, date: dateMatch[0], combined_text: text + ' ' + rowText
                                                       });
                                                   }
                                               }
@@ -329,8 +323,7 @@ jobs:
 
               for item in news_items:
                   pdf_url = (item.get('link') or '').strip()
-                  if not pdf_url:
-                      continue
+                  if not pdf_url: continue
 
                   matched_ticker = None
                   combined = (item.get('combined_text') or '').upper()
@@ -358,7 +351,6 @@ jobs:
                   upsert_in_batches(f"{SUPABASE_URL}/rest/v1/xnews_disclosures?on_conflict=pdf_url", unique_news, batch_size=50)
                   print("Supabase News Push Status: 200")
                   print(f"Found {len(unique_news)} unique news items.")
-
                   unique_news.sort(key=lambda x: x['published_at'], reverse=True)
                   for n in unique_news[:5]:
                       print(f"- {n['published_at'][:10]} | {n['ticker'] or 'BSE'} | {n['raw_headline']}")
