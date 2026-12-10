@@ -3,7 +3,7 @@ name: Update Stock Prices & News
 on:
   push:
   schedule:
-    - cron: '0 * * * *' # Runs every hour
+    - cron: '17 * * * *' # Runs hourly at :17 to avoid top-of-the-hour load spikes
   workflow_dispatch: # Allows manual triggers
 
 concurrency:
@@ -89,9 +89,9 @@ jobs:
               "BARC": "ABSA", "ANG": "ANGLO", "INV": "INVESTEC", "PRIM": "PRIMETIME",
               "OLYM": "OLYMPIA", "MIN": "MINERGY", "SEFA": "SEFALANA", "CHOP": "CHOPPIES",
               "LETS": "LETSHEGO", "SCIL": "SEEDCO", "SHU": "SHUMBA",
-              "STAN": "STANCHART", 
+              "STAN": "STANCHART",
               "STANBIC": "STANBIC", "SBBL": "STANBIC", "SBBL-EQO": "STANBIC",
-              "ADF": "ADBF", "ADFB": "ADBF", 
+              "ADF": "ADBF", "ADFB": "ADBF",
               "CA-SALES": "CA SALES", "CASALES": "CA SALES", "CA SALES": "CA SALES",
               "LUCA": "LUC", "NEWG": "NEWGOLD",
               "NGPL": "NEWPALLADIUM", "NGPT": "NEWPLATINUM",
@@ -235,7 +235,7 @@ jobs:
                       continue
 
                   company_name = forced_names.get(sym, re.sub(r"\s+", " ", str(s.get('name') or sym).strip()) or sym)
-                  
+
                   deduped_prices[sym] = {
                       "ticker": sym,
                       "company_name": company_name,
@@ -279,39 +279,45 @@ jobs:
 
                   for target_url in target_urls:
                       try:
-                          print(f"Checking {target_url}...")
-                          page.goto(target_url, wait_until="domcontentloaded")
-                          try:
-                              page.wait_for_selector(r'text=/\d{4}-\d{2}-\d{2}/', timeout=10000)
-                          except Exception:
-                              page.wait_for_timeout(2500)
+                          extracted = []
+                          for attempt in range(2):
+                              print(f"Checking {target_url} (attempt {attempt + 1})...")
+                              page.goto(target_url, wait_until="domcontentloaded")
+                              try:
+                                  page.wait_for_selector(r'text=/\d{4}-\d{2}-\d{2}/', timeout=12000)
+                              except Exception:
+                                  page.wait_for_timeout(3500)
 
-                          extracted = page.evaluate("""
-                              () => {
-                                  const results = [];
-                                  const links = document.querySelectorAll('a');
-                                  const junkKeywords = ['customer feedback', 'complaints form', 'daily market report', 'data products', 'application form'];
-                                  links.forEach(link => {
-                                      const text = (link.innerText || '').trim().replace(/\\s+/g, ' ');
-                                      const href = link.href || '';
-                                      if (text.length > 15 && !junkKeywords.some(k => text.toLowerCase().includes(k))) {
-                                          if (href.includes('disclosure') || href.includes('.pdf') || href.includes('storage') || href.includes('xnews')) {
-                                              let container = link.closest('tr') || link.closest('li') || link.closest('article') || link.parentElement?.parentElement;
-                                              if (container) {
-                                                  const rowText = container.innerText || '';
-                                                  const dateMatch = rowText.match(/\\d{4}-\\d{2}-\\d{2}/);
-                                                  if (dateMatch) {
-                                                      results.push({
-                                                          title: text, link: href, date: dateMatch[0], combined_text: text + ' ' + rowText
-                                                      });
+                              extracted = page.evaluate("""
+                                  () => {
+                                      const results = [];
+                                      const links = document.querySelectorAll('a');
+                                      const junkKeywords = ['customer feedback', 'complaints form', 'daily market report', 'data products', 'application form'];
+                                      links.forEach(link => {
+                                          const text = (link.innerText || '').trim().replace(/\\s+/g, ' ');
+                                          const href = link.href || '';
+                                          if (text.length > 15 && !junkKeywords.some(k => text.toLowerCase().includes(k))) {
+                                              if (href.includes('disclosure') || href.includes('.pdf') || href.includes('storage') || href.includes('xnews')) {
+                                                  let container = link.closest('tr') || link.closest('li') || link.closest('article') || link.parentElement?.parentElement;
+                                                  if (container) {
+                                                      const rowText = container.innerText || '';
+                                                      const dateMatch = rowText.match(/\\d{4}-\\d{2}-\\d{2}/);
+                                                      if (dateMatch) {
+                                                          results.push({
+                                                              title: text, link: href, date: dateMatch[0], combined_text: text + ' ' + rowText
+                                                          });
+                                                      }
                                                   }
                                               }
                                           }
-                                      }
-                                  });
-                                  return results;
-                              }
-                          """)
+                                      });
+                                      return results;
+                                  }
+                              """)
+                              if extracted:
+                                  break
+                              page.wait_for_timeout(2000)
+
                           if extracted:
                               news_items.extend(extracted)
                               break
@@ -323,14 +329,15 @@ jobs:
               deduped = {}
               pdf_lookups = 0
               # Increased limit to ensure we check enough PDFs per run
-              max_pdf_lookups = 100 
+              max_pdf_lookups = 100
 
               for item in news_items:
                   pdf_url = (item.get('link') or '').strip()
-                  if not pdf_url: continue
+                  if not pdf_url:
+                      continue
 
                   matched_ticker = None
-                  
+
                   # 1. First, try to match against the row text (Title + Date + surrounding text)
                   combined = (item.get('combined_text') or '').upper()
                   for pattern, sym in COMPANY_TO_TICKER.items():
