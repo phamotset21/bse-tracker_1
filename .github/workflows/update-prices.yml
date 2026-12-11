@@ -3,7 +3,7 @@ name: Update Stock Prices & News
 on:
   push:
   schedule:
-    - cron: '17 * * * *' # Runs hourly at :17 to avoid top-of-the-hour load spikes
+    - cron: '17 * * * *' # Runs hourly at :17
   workflow_dispatch: # Allows manual triggers
 
 concurrency:
@@ -99,7 +99,6 @@ jobs:
               "RDC": "RDCP"
           }
 
-          # Force correct names for companies where API provides mixed-up names
           forced_names = {
               "STANCHART": "Standard Chartered Bank Botswana",
               "STANBIC": "Stanbic Bank Botswana",
@@ -107,7 +106,6 @@ jobs:
               "ABSA": "ABSA Bank Botswana Limited"
           }
 
-          # UNIFIED MASTER DICTIONARY: Used for both HTML text and PDF text parsing
           COMPANY_TO_TICKER = {
               r"\bACCESS\s+BANK(\s+BOTSWANA)?(\s+LIMITED)?\b|\bACCESS\b": "ACCESS",
               r"\bBBS\s+BANK(\s+LIMITED)?\b|\bBBS\b": "BBS",
@@ -120,7 +118,7 @@ jobs:
               r"\bFIRST\s+NATIONAL\s+BANK\s+OF\s+BOTSWANA\b|\bFNBB\b": "FNBB",
               r"\bTHE\s+FAR\s+PROPERTY\s+COMPANY(\s+LIMITED)?\b|\bFPC\b": "FPC",
               r"\bG4S\s+BOTSWANA(\s+LIMITED)?\b|\bG4S\b": "G4S",
-              r"\bKWA\s+NOKENG(\s+OIL)?(\s+LIMITED)?\b|\bKWA\b": "KWA", # Added KWA Nokeng
+              r"\bKWA\s+NOKENG(\s+OIL)?(\s+LIMITED)?\b|\bKWA\b": "KWA",
               r"\bLETLOLE\s+LA\s+RONA(\s+LIMITED)?\b|\bLETLOLE\b": "LETLOLE",
               r"\bLETSHEGO(\s+HOLDINGS)?(\s+LIMITED)?\b|\bLETSHEGO\b": "LETSHEGO",
               r"\bMINERGY(\s+LIMITED)?\b|\bMINERGY\b": "MINERGY",
@@ -235,6 +233,10 @@ jobs:
                       continue
 
                   company_name = forced_names.get(sym, re.sub(r"\s+", " ", str(s.get('name') or sym).strip()) or sym)
+                  
+                  # DEBUG: Log Letshego's price so you can see it in GitHub Actions
+                  if sym == "LETSHEGO":
+                      print(f"DEBUG: Found Letshego in API. Price = {price_val}")
 
                   deduped_prices[sym] = {
                       "ticker": sym,
@@ -252,7 +254,6 @@ jobs:
               print("Price Sync Error:", e)
               errors.append(f"Prices: {e}")
 
-          # Fetch tickers actually present in bse_tickers so FK checks are exact
           try:
               t_resp = requests.get(f"{SUPABASE_URL}/rest/v1/bse_tickers?select=ticker", headers={"apikey": SUPABASE_KEY, "Authorization": f"Bearer {SUPABASE_KEY}"}, timeout=15)
               if t_resp.ok:
@@ -336,7 +337,6 @@ jobs:
                       continue
 
                   matched_ticker = None
-
                   combined = (item.get('combined_text') or '').upper()
                   for pattern, sym in COMPANY_TO_TICKER.items():
                       if re.search(pattern, combined):
