@@ -314,13 +314,13 @@ jobs:
                                       return results;
                                   }
                               """)
-                              if (extracted) break
+                              if extracted:
+                                  break
                               page.wait_for_timeout(2000)
 
-                          if (extracted) {
+                          if extracted:
                               news_items.extend(extracted)
                               break
-                          }
                       except Exception as inner_err:
                           print(f"Could not scrape {target_url}: {inner_err}")
 
