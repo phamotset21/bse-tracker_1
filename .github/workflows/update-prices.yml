@@ -3,8 +3,8 @@ name: Update Stock Prices & News
 on:
   push:
   schedule:
-    - cron: '17 * * * *' # Runs hourly at :17
-  workflow_dispatch: # Allows manual triggers
+    - cron: '17 * * * *' 
+  workflow_dispatch: 
 
 concurrency:
   group: update-prices-and-news
@@ -84,7 +84,6 @@ jobs:
               "REPORTS", "SENS", "XNEWS", "NEWS", "PDF", "ALL", "MARKET"
           }
 
-          # Map Mansa API tickers to canonical BSE tickers
           api_to_bse = {
               "BARC": "ABSA", "ANG": "ANGLO", "INV": "INVESTEC", "PRIM": "PRIMETIME",
               "OLYM": "OLYMPIA", "MIN": "MINERGY", "SEFA": "SEFALANA", "CHOP": "CHOPPIES",
@@ -234,7 +233,6 @@ jobs:
 
                   company_name = forced_names.get(sym, re.sub(r"\s+", " ", str(s.get('name') or sym).strip()) or sym)
                   
-                  # DEBUG: Log Letshego's price so you can see it in GitHub Actions
                   if sym == "LETSHEGO":
                       print(f"DEBUG: Found Letshego in API. Price = {price_val}")
 
@@ -293,7 +291,8 @@ jobs:
                                   () => {
                                       const results = [];
                                       const links = document.querySelectorAll('a');
-                                      const junkKeywords = ['customer feedback', 'complaints form', 'daily market report', 'data products', 'application form'];
+                                      // FIXED: Added 'skip to main content' to filter out the junk link
+                                      const junkKeywords = ['customer feedback', 'complaints form', 'daily market report', 'data products', 'application form', 'skip to main content'];
                                       links.forEach(link => {
                                           const text = (link.innerText || '').trim().replace(/\\s+/g, ' ');
                                           const href = link.href || '';
