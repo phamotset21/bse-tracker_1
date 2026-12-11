@@ -2177,6 +2177,89 @@ window.autoFillPrice = function() {
     }
 };
 
+// --- AI CHATBOT LOGIC ---
+let chatHistory = []; 
+
+window.toggleAIChat = function() {
+    const win = document.getElementById('ai-chat-window');
+    if(win) win.style.display = win.style.display === 'none' ? 'flex' : 'none';
+};
+
+window.sendAIMessage = async function() {
+    const input = document.getElementById('ai-chat-input');
+    if(!input) return;
+    const message = input.value.trim();
+    if (!message) return;
+
+    appendChatMessage('user', message);
+    input.value = '';
+    input.disabled = true;
+
+    const typingId = 'typing-' + Date.now();
+    const messagesContainer = document.getElementById('ai-chat-messages');
+    if(messagesContainer) {
+        const typingDiv = document.createElement('div');
+        typingDiv.id = typingId;
+        typingDiv.style.cssText = 'color: var(--text-muted); font-style: italic; font-size: 0.75rem; align-self: flex-start;';
+        typingDiv.innerText = 'Agent is typing...';
+        messagesContainer.appendChild(typingDiv);
+        messagesContainer.scrollTop = messagesContainer.scrollHeight;
+    }
+
+    try {
+        const { data, error } = await supabaseClient.functions.invoke('super-endpoint', {
+            body: { message: message, history: chatHistory }
+        });
+
+        if (error) throw error;
+
+        const typingEl = document.getElementById(typingId);
+        if(typingEl) typingEl.remove();
+        appendChatMessage('ai', data.reply || "Sorry, I didn't get a response.");
+
+        chatHistory.push({ role: 'user', content: message });
+        chatHistory.push({ role: 'assistant', content: data.reply });
+
+        if (currentUser) {
+            await supabaseClient.from('support_chats').insert([{
+                user_id: currentUser.id,
+                user_message: message,
+                ai_response: data.reply
+            }]);
+        }
+
+    } catch (err) {
+        const typingEl = document.getElementById(typingId);
+        if(typingEl) typingEl.remove();
+        appendChatMessage('ai', "Sorry, I'm having trouble connecting right now. Please try again later or email support.");
+        console.error("AI Error:", err);
+    } finally {
+        input.disabled = false;
+        input.focus();
+    }
+};
+
+function appendChatMessage(role, text) {
+    const container = document.getElementById('ai-chat-messages');
+    if(!container) return;
+    const div = document.createElement('div');
+    const isUser = role === 'user';
+    
+    div.style.cssText = `
+        background: ${isUser ? 'var(--accent-orange)' : 'var(--input-bg)'};
+        color: ${isUser ? 'white' : 'var(--text-main)'};
+        padding: 10px 14px;
+        border-radius: ${isUser ? '10px 10px 0 10px' : '10px 10px 10px 0'};
+        align-self: ${isUser ? 'flex-end' : 'flex-start'};
+        max-width: 85%;
+        line-height: 1.4;
+        white-space: pre-wrap;
+    `;
+    div.innerText = text;
+    container.appendChild(div);
+    container.scrollTop = container.scrollHeight;
+}
+
 // --- INITIALIZATION ---
 document.addEventListener('DOMContentLoaded', () => {
     populateTickerDatalist();
