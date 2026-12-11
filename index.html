@@ -411,6 +411,32 @@
         <button onclick="undoDelete()">UNDO</button>
     </div>
 
+    <!-- ==================== AI SUPPORT CHATBOT ==================== -->
+    <div id="ai-chat-bubble" onclick="toggleAIChat()" style="position: fixed; bottom: 80px; right: 20px; width: 56px; height: 56px; border-radius: 50%; background: var(--accent-orange); display: flex; align-items: center; justify-content: center; box-shadow: 0 4px 12px rgba(0,0,0,0.3); cursor: pointer; z-index: 9000;">
+        <svg viewBox="0 0 24 24" width="28" height="28" fill="none" stroke="white" stroke-width="2"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"></path></svg>
+    </div>
+
+    <div id="ai-chat-window" class="glass-card" style="display: none; position: fixed; bottom: 150px; right: 20px; width: calc(100% - 40px); max-width: 350px; height: 450px; z-index: 9001; display: flex; flex-direction: column; overflow: hidden; border: 1px solid var(--accent-orange);">
+        <div style="background: var(--input-bg); padding: 12px 16px; display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid var(--card-border);">
+            <strong style="color: var(--accent-orange); font-size: 0.9rem;">AI Support Agent</strong>
+            <button onclick="toggleAIChat()" style="background: none; border: none; color: var(--text-main); font-size: 1.2rem; cursor: pointer;">✕</button>
+        </div>
+        
+        <div id="ai-chat-messages" style="flex: 1; padding: 16px; overflow-y: auto; display: flex; flex-direction: column; gap: 10px; font-size: 0.85rem;">
+            <div style="background: var(--input-bg); padding: 10px; border-radius: 10px 10px 10px 0; align-self: flex-start; max-width: 85%;">
+                Hi! I'm the BSE Tracker assistant. How can I help you today?
+            </div>
+        </div>
+
+        <div style="padding: 10px; background: var(--input-bg); display: flex; gap: 8px; border-top: 1px solid var(--card-border);">
+            <input type="text" id="ai-chat-input" placeholder="Type your issue..." style="flex: 1; padding: 10px; border-radius: 20px; border: 1px solid var(--card-border); background: var(--bg-main); color: var(--text-main);" onkeypress="if(event.key === 'Enter') sendAIMessage()">
+            <button onclick="sendAIMessage()" style="background: var(--accent-orange); color: white; border: none; width: 40px; height: 40px; border-radius: 50%; cursor: pointer; display: flex; align-items: center; justify-content: center;">
+                <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2"><line x1="22" y1="2" x2="11" y2="13"></line><polygon points="22 2 15 22 11 13 2 9 22 2"></polygon></svg>
+            </button>
+        </div>
+    </div>
+    <!-- ==================== END AI SUPPORT CHATBOT ==================== -->
+
     <!-- ==================== SCRIPTS (LOAD ONCE IN EXACT ORDER) ==================== -->
     <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
     <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
