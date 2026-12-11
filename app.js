@@ -2207,8 +2207,13 @@ window.sendAIMessage = async function() {
     }
 
     try {
+        // --- ADDED: Send live stock prices to the AI ---
+        const stockContext = STOCKS.map(s => `${s.symbol}: P${s.price}`).join(', ');
+        const contextMessage = `[System Note: Current stock prices are ${stockContext}] User asks: ${message}`;
+        // -----------------------------------------------
+
         const { data, error } = await supabaseClient.functions.invoke('ai-support', {
-            body: { message: message, history: chatHistory }
+            body: { message: contextMessage, history: chatHistory }
         });
 
         if (error) throw error;
