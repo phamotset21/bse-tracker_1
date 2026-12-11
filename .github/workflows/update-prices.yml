@@ -120,6 +120,7 @@ jobs:
               r"\bFIRST\s+NATIONAL\s+BANK\s+OF\s+BOTSWANA\b|\bFNBB\b": "FNBB",
               r"\bTHE\s+FAR\s+PROPERTY\s+COMPANY(\s+LIMITED)?\b|\bFPC\b": "FPC",
               r"\bG4S\s+BOTSWANA(\s+LIMITED)?\b|\bG4S\b": "G4S",
+              r"\bKWA\s+NOKENG(\s+OIL)?(\s+LIMITED)?\b|\bKWA\b": "KWA", # Added KWA Nokeng
               r"\bLETLOLE\s+LA\s+RONA(\s+LIMITED)?\b|\bLETLOLE\b": "LETLOLE",
               r"\bLETSHEGO(\s+HOLDINGS)?(\s+LIMITED)?\b|\bLETSHEGO\b": "LETSHEGO",
               r"\bMINERGY(\s+LIMITED)?\b|\bMINERGY\b": "MINERGY",
@@ -188,7 +189,6 @@ jobs:
               try:
                   reader = PdfReader(io.BytesIO(pdf_bytes), strict=False)
                   first_page_text = (reader.pages[0].extract_text() or "") if reader.pages else ""
-                  # Increase header sample to 30 lines to catch company names lower on the letterhead
                   header_sample = "\n".join(first_page_text.splitlines()[:30]).upper()
 
                   for pattern, sym in COMPANY_TO_TICKER.items():
@@ -275,7 +275,7 @@ jobs:
               with sync_playwright() as p:
                   browser = p.chromium.launch(headless=True)
                   page = browser.new_page()
-                  page.set_default_timeout(20000)
+                  page.set_default_timeout(25000)
 
                   for target_url in target_urls:
                       try:
@@ -284,9 +284,9 @@ jobs:
                               print(f"Checking {target_url} (attempt {attempt + 1})...")
                               page.goto(target_url, wait_until="domcontentloaded")
                               try:
-                                  page.wait_for_selector(r'text=/\d{4}-\d{2}-\d{2}/', timeout=12000)
+                                  page.wait_for_selector(r'text=/\d{4}-\d{2}-\d{2}/', timeout=15000)
                               except Exception:
-                                  page.wait_for_timeout(3500)
+                                  page.wait_for_timeout(4000)
 
                               extracted = page.evaluate("""
                                   () => {
@@ -314,13 +314,13 @@ jobs:
                                       return results;
                                   }
                               """)
-                              if extracted:
-                                  break
+                              if (extracted) break
                               page.wait_for_timeout(2000)
 
-                          if extracted:
+                          if (extracted) {
                               news_items.extend(extracted)
                               break
+                          }
                       except Exception as inner_err:
                           print(f"Could not scrape {target_url}: {inner_err}")
 
@@ -328,7 +328,6 @@ jobs:
 
               deduped = {}
               pdf_lookups = 0
-              # Increased limit to ensure we check enough PDFs per run
               max_pdf_lookups = 100
 
               for item in news_items:
@@ -338,19 +337,16 @@ jobs:
 
                   matched_ticker = None
 
-                  # 1. First, try to match against the row text (Title + Date + surrounding text)
                   combined = (item.get('combined_text') or '').upper()
                   for pattern, sym in COMPANY_TO_TICKER.items():
                       if re.search(pattern, combined):
                           matched_ticker = canonicalize_ticker(sym)
                           break
 
-                  # 2. If row text doesn't match, fetch the PDF and read the text inside
                   if not matched_ticker and pdf_lookups < max_pdf_lookups:
                       pdf_lookups += 1
                       matched_ticker = fetch_pdf_ticker(pdf_url)
 
-                  # 3. Ensure ticker exists in DB (prevents Foreign Key errors)
                   safe_ticker = matched_ticker if (matched_ticker and matched_ticker in db_tickers) else None
 
                   deduped[pdf_url] = {
