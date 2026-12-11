@@ -2207,7 +2207,7 @@ window.sendAIMessage = async function() {
     }
 
     try {
-        const { data, error } = await supabaseClient.functions.invoke('super-endpoint', {
+        const { data, error } = await supabaseClient.functions.invoke('ai-support', {
             body: { message: message, history: chatHistory }
         });
 
