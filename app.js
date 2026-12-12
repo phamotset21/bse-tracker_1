@@ -2259,6 +2259,8 @@ function appendChatMessage(role, text) {
         max-width: 85%;
         line-height: 1.4;
         white-space: pre-wrap;
+        word-break: break-word;      /* ADDED */
+        overflow-wrap: anywhere;     /* ADDED */
     `;
     div.innerText = text;
     container.appendChild(div);
