@@ -2207,10 +2207,16 @@ window.sendAIMessage = async function() {
     }
 
     try {
-        // --- ADDED: Send live stock prices to the AI ---
+        // --- 1. Pass Live Stock Prices ---
         const stockContext = STOCKS.map(s => `${s.symbol}: P${s.price}`).join(', ');
-        const contextMessage = `[System Note: Current stock prices are ${stockContext}] User asks: ${message}`;
-        // -----------------------------------------------
+        
+        // --- 2. Pass Recent BSE News links (Top 15 to avoid token limits) ---
+        const newsContext = activeNews.slice(0, 15).map(n => 
+            `Title: ${n.title} | Link: ${n.link}`
+        ).join(' || ');
+
+        // Combine them into one system note
+        const contextMessage = `[System Note: Current stock prices: ${stockContext}. Recent BSE Announcements: ${newsContext}] User asks: ${message}`;
 
         const { data, error } = await supabaseClient.functions.invoke('ai-support', {
             body: { message: contextMessage, history: chatHistory }
@@ -2259,10 +2265,25 @@ function appendChatMessage(role, text) {
         max-width: 85%;
         line-height: 1.4;
         white-space: pre-wrap;
-        word-break: break-word;      /* ADDED */
-        overflow-wrap: anywhere;     /* ADDED */
+        word-break: break-word;
+        overflow-wrap: anywhere;
     `;
-    div.innerText = text;
+
+    // Escape HTML to prevent XSS if user types HTML
+    let formattedText = text
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;");
+
+    // Convert Markdown links [Text](URL) to HTML <a> tags for AI messages
+    if (!isUser) {
+        formattedText = formattedText.replace(
+            /\[([^\]]+)\]\((https?:\/\/[^\s\)]+)\)/g, 
+            '<a href="$2" target="_blank" style="color: #60a5fa; text-decoration: underline; font-weight: bold;">$1 ↗</a>'
+        );
+    }
+
+    div.innerHTML = formattedText.replace(/\n/g, '<br>');
     container.appendChild(div);
     container.scrollTop = container.scrollHeight;
 }
