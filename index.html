@@ -280,6 +280,14 @@
                         <option value="markets">Markets</option>
                     </select>
                 </div>
+                <!-- ADDED: AI Support Chat startup behavior -->
+                <div class="setting-row">
+                    <span>AI Support Chat on Launch</span>
+                    <select id="ai-chat-behavior-select" onchange="setAIChatBehavior(this.value)">
+                        <option value="hidden">Hidden (Floating Button)</option>
+                        <option value="open">Auto-Open on Launch</option>
+                    </select>
+                </div>
                 <div class="setting-row">
                     <span>Compact Layout</span>
                     <input type="checkbox" id="compact-toggle" onchange="toggleCompact(this.checked)">
@@ -416,7 +424,8 @@
         <svg viewBox="0 0 24 24" width="28" height="28" fill="none" stroke="white" stroke-width="2"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"></path></svg>
     </div>
 
-    <div id="ai-chat-window" class="glass-card" style="display: none; position: fixed; bottom: 150px; right: 20px; width: calc(100% - 40px); max-width: 350px; height: 450px; z-index: 9001; display: flex; flex-direction: column; overflow: hidden; border: 1px solid var(--accent-orange);">
+    <!-- FIXED: Removed duplicate display:flex so it starts hidden unless auto-open is enabled -->
+    <div id="ai-chat-window" class="glass-card" style="display: none; position: fixed; bottom: 150px; right: 20px; width: calc(100% - 40px); max-width: 350px; height: 450px; z-index: 9001; flex-direction: column; overflow: hidden; border: 1px solid var(--accent-orange);">
         <div style="background: var(--input-bg); padding: 12px 16px; display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid var(--card-border);">
             <strong style="color: var(--accent-orange); font-size: 0.9rem;">AI Support Agent</strong>
             <button onclick="toggleAIChat()" style="background: none; border: none; color: var(--text-main); font-size: 1.2rem; cursor: pointer;">✕</button>
