@@ -152,6 +152,8 @@ let hideAmounts = localStorage.getItem('bse_hide_amounts') === 'true';
 let compactLayout = localStorage.getItem('bse_compact') === 'true';
 let fontSizeMode = localStorage.getItem('bse_font_size') || 'normal';
 let defaultTab = localStorage.getItem('bse_default_tab') || 'home';
+let aiChatBehavior = localStorage.getItem('bse_ai_chat_behavior') || 'hidden'; // 'hidden' or 'open'
+let hasAutoOpenedAIChat = false;
 let chartType = localStorage.getItem('bse_chart_type') || 'donut';
 let chartPalette = localStorage.getItem('bse_chart_palette') || 'vivid';
 let chartLegendPosition = localStorage.getItem('bse_chart_legend') || 'bottom';
@@ -277,12 +279,24 @@ window.handleLogout = async function() {
     checkUserSession();
 };
 
+function applyAIChatStartupBehavior() {
+    const win = document.getElementById('ai-chat-window');
+    if (!win) return;
+    if (aiChatBehavior === 'open' && !hasAutoOpenedAIChat) {
+        hasAutoOpenedAIChat = true;
+        setTimeout(() => { win.style.display = 'flex'; }, 450);
+    } else if (aiChatBehavior === 'hidden' && !hasAutoOpenedAIChat) {
+        win.style.display = 'none';
+    }
+}
+
 async function checkUserSession() {
     if (!supabaseClient) {
         document.getElementById('login-screen').style.display = 'none';
         document.getElementById('main-app').style.display = 'block';
         loadPreferences();
         saveAndRender();
+        applyAIChatStartupBehavior();
         return;
     }
 
@@ -297,6 +311,7 @@ async function checkUserSession() {
             await syncPortfolioFromSupabase();
             loadPreferences();
             saveAndRender();
+            applyAIChatStartupBehavior();
             await fetchLiveMarketData(false);
             initRealtimeNotifications();
         } else {
@@ -310,6 +325,7 @@ async function checkUserSession() {
         document.getElementById('main-app').style.display = 'block';
         loadPreferences();
         saveAndRender();
+        applyAIChatStartupBehavior();
         fetchLiveMarketData(false);
     }
 }
@@ -599,6 +615,16 @@ window.setOpeningTab = function(tab) {
     localStorage.setItem('bse_default_tab', tab);
 };
 
+// ADDED: Toggle AI Chat startup mode
+window.setAIChatBehavior = function(mode) {
+    aiChatBehavior = mode;
+    localStorage.setItem('bse_ai_chat_behavior', mode);
+    const win = document.getElementById('ai-chat-window');
+    if (win) {
+        win.style.display = (mode === 'open') ? 'flex' : 'none';
+    }
+};
+
 window.setAlertWindow = function(days) {
     alertWindow = parseInt(days);
     localStorage.setItem('bse_alert_window', alertWindow);
@@ -678,20 +704,17 @@ function inferCompanyFromNews(n) {
     const summary = (n.ai_summary || '').toUpperCase();
     const searchString = `${title} ${summary}`;
 
-    // 2. CHECK THE PDF URL (This is the secret weapon)
-    // BSE URLs often look like: .../Sefalana_Cautionary_Announcement.pdf
+    // 2. CHECK THE PDF URL
     for (const stock of STOCKS) {
         if (isValidBseTicker(stock.symbol)) {
             const lowerSym = stock.symbol.toLowerCase();
             const lowerName = stock.name.toLowerCase();
-            const firstNameWord = lowerName.split(' ')[0]; // e.g., "sefala" from "Sefalana Holding"
+            const firstNameWord = lowerName.split(' ')[0];
             
-            // Check if URL contains the ticker (e.g., /fnbb_ or /fnbb-)
             if (link.includes(`_${lowerSym}_`) || link.includes(`/${lowerSym}_`) || link.includes(`-${lowerSym}-`) || link.includes(`/${lowerSym}/`)) {
                 return normalizeTicker(stock.symbol);
             }
             
-            // Check if URL contains the first word of the company name (e.g., "sefala", "lucara")
             if (firstNameWord.length > 3 && link.includes(firstNameWord)) {
                 return normalizeTicker(stock.symbol);
             }
@@ -699,7 +722,6 @@ function inferCompanyFromNews(n) {
     }
 
     // 3. CHECK TITLE AND SUMMARY FOR COMPANY NAMES
-    // (e.g., If your AI summary says "Sefalana announces a...")
     for (const stock of STOCKS) {
         if (isValidBseTicker(stock.symbol)) {
             const upperName = stock.name.toUpperCase();
@@ -709,7 +731,7 @@ function inferCompanyFromNews(n) {
         }
     }
 
-    // 4. Check against known aliases (LUCARA, TURN, etc.)
+    // 4. Check against known aliases
     for (const [alias, ticker] of Object.entries(TICKER_ALIASES)) {
         if (searchString.includes(alias)) return ticker;
     }
@@ -720,7 +742,7 @@ function inferCompanyFromNews(n) {
         if (isValidBseTicker(firstWord)) return normalizeTicker(firstWord);
     }
 
-    // 6. Ultimate fallback: Use "MARKET" for truly generic announcements
+    // 6. Ultimate fallback
     return "MARKET";
 }
 
@@ -829,7 +851,6 @@ window.fetchLiveMarketData = async function(manual = false) {
             const cleaned = news
                 .filter(n => (n.raw_headline || n.title || '').trim().toLowerCase() !== 'skip to main content')
                 .map(n => {
-                    // Use the intelligent inference function here
                     const inferredSym = inferCompanyFromNews(n);
                     
                     return {
@@ -1725,12 +1746,10 @@ function renderPinnedNews() {
 
     sortedNews.forEach(n => {
         const rawSym = (n.symbol || '').trim().toUpperCase();
-        // Check if it's a market/general announcement
         const isMarket = rawSym === 'BSE' || rawSym === 'MARKET';
         const displaySym = isMarket ? 'MARKET' : normalizeTicker(rawSym);
         const isOwned = !isMarket && holdingSymbols.includes(displaySym);
         
-        // Style the Market tag differently from stock tags
         const tagStyle = isMarket 
             ? 'background: rgba(148, 163, 184, 0.15); color: #94a3b8; border: 1px solid rgba(148, 163, 184, 0.3);' 
             : 'background: var(--accent-glow); color: var(--accent-orange);';
@@ -1903,6 +1922,10 @@ function loadPreferences() {
 
     const openingTabSelect = document.getElementById('opening-tab-select');
     if (openingTabSelect) openingTabSelect.value = defaultTab;
+
+    // ADDED: Load AI Chat startup preference
+    const aiChatSelect = document.getElementById('ai-chat-behavior-select');
+    if (aiChatSelect) aiChatSelect.value = aiChatBehavior;
 
     if (defaultTab !== 'home') switchTab(defaultTab);
 }
@@ -2154,7 +2177,7 @@ window.copyCSV = function() {
     navigator.clipboard.writeText(csv).then(() => alert("CSV copied!"));
 };
 window.copyBackupJSON = function() {
-    const str = JSON.stringify({ holdings, taxRate, alertWindow, hideAmounts, compactLayout, fontSizeMode, defaultTab, chartType, chartPalette, chartLegendPosition, customColors, cardOpacity, cardBlur, ambientOrbs, theme: localStorage.getItem('bse_theme'), accent: localStorage.getItem('bse_accent') }, null, 2);
+    const str = JSON.stringify({ holdings, taxRate, alertWindow, hideAmounts, compactLayout, fontSizeMode, defaultTab, aiChatBehavior, chartType, chartPalette, chartLegendPosition, customColors, cardOpacity, cardBlur, ambientOrbs, theme: localStorage.getItem('bse_theme'), accent: localStorage.getItem('bse_accent') }, null, 2);
     navigator.clipboard.writeText(str).then(() => alert("Backup copied!"));
 };
 window.restoreBackupJSON = function() {
@@ -2182,7 +2205,9 @@ let chatHistory = [];
 
 window.toggleAIChat = function() {
     const win = document.getElementById('ai-chat-window');
-    if(win) win.style.display = win.style.display === 'none' ? 'flex' : 'none';
+    if (!win) return;
+    const isHidden = (window.getComputedStyle(win).display === 'none' || win.style.display === 'none');
+    win.style.display = isHidden ? 'flex' : 'none';
 };
 
 window.sendAIMessage = async function() {
@@ -2207,15 +2232,11 @@ window.sendAIMessage = async function() {
     }
 
     try {
-        // --- 1. Pass Live Stock Prices ---
         const stockContext = STOCKS.map(s => `${s.symbol}: P${s.price}`).join(', ');
-        
-        // --- 2. Pass Recent BSE News links (Top 15 to avoid token limits) ---
         const newsContext = activeNews.slice(0, 15).map(n => 
             `Title: ${n.title} | Link: ${n.link}`
         ).join(' || ');
 
-        // Combine them into one system note
         const contextMessage = `[System Note: Current stock prices: ${stockContext}. Recent BSE Announcements: ${newsContext}] User asks: ${message}`;
 
         const { data, error } = await supabaseClient.functions.invoke('ai-support', {
@@ -2269,13 +2290,11 @@ function appendChatMessage(role, text) {
         overflow-wrap: anywhere;
     `;
 
-    // Escape HTML to prevent XSS if user types HTML
     let formattedText = text
         .replace(/&/g, "&amp;")
         .replace(/</g, "&lt;")
         .replace(/>/g, "&gt;");
 
-    // Convert Markdown links [Text](URL) to HTML <a> tags for AI messages
     if (!isUser) {
         formattedText = formattedText.replace(
             /\[([^\]]+)\]\((https?:\/\/[^\s\)]+)\)/g, 
